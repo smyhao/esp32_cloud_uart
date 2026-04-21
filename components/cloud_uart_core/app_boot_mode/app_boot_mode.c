@@ -65,10 +65,11 @@ esp_err_t app_boot_mode_init(void)
     if (counter >= BOOT_COUNTER_THRESHOLD) {
         s_mode = APP_MODE_CONFIG;
         ESP_LOGW(TAG, ">>> CONFIG MODE entered (triple power-cycle detected)");
-        nvs_open(NVS_NS, NVS_READWRITE, &h);
-        nvs_set_i32(h, "boot_counter", 0);
-        nvs_commit(h);
-        nvs_close(h);
+        if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_i32(h, "boot_counter", 0);
+            nvs_commit(h);
+            nvs_close(h);
+        }
         return ESP_OK;
     }
 
@@ -79,8 +80,13 @@ esp_err_t app_boot_mode_init(void)
         .dispatch_method = ESP_TIMER_TASK,
     };
     esp_timer_handle_t timer;
-    esp_timer_create(&timer_args, &timer);
-    esp_timer_start_once(timer, BOOT_STABLE_TIMEOUT_MS * 1000ULL);
+    err = esp_timer_create(&timer_args, &timer);
+    if (err == ESP_OK) {
+        err = esp_timer_start_once(timer, BOOT_STABLE_TIMEOUT_MS * 1000ULL);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to start boot stable timer: %s", esp_err_to_name(err));
+    }
 
     s_mode = APP_MODE_NORMAL;
     ESP_LOGI(TAG, "Normal boot mode");

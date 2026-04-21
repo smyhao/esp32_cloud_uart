@@ -1,76 +1,59 @@
-/**
- * @file app_uart_srv.c
- * @brief UART 服务实现
- *
- * 实现 UART1 和 UART2 的驱动初始化和数据收发：
- * - 每个 UART 有独立的 RX 和 TX 任务
- * - 使用 FreeRTOS 环形缓冲区作为 UART 与 TCP 之间的数据通道
- * - RX 任务：从 UART 读取数据，写入 tx_ringbuf（供 TCP 发送）
- * - TX 任务：从 rx_ringbuf 读取数据（来自 TCP），写入 UART
- */
-
 #include "app_uart_srv.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "app_main.h"
-#include "esp_log.h"
-#include "driver/uart.h"
 #include "driver/gpio.h"
+#include "driver/uart.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include <string.h>
 
 static const char *TAG = "app_uart_srv";
 
-/* 两个 UART 服务的静态实例：UART1 和 UART2 */
 static uart_service_t s_services[2];
 
-/**
- * @brief 将整数值转换为 UART 数据位枚举
- */
 static uart_word_length_t to_word_length(int bits)
 {
     switch (bits) {
-        case 5: return UART_DATA_5_BITS;
-        case 6: return UART_DATA_6_BITS;
-        case 7: return UART_DATA_7_BITS;
-        default: return UART_DATA_8_BITS;
+        case 5:
+            return UART_DATA_5_BITS;
+        case 6:
+            return UART_DATA_6_BITS;
+        case 7:
+            return UART_DATA_7_BITS;
+        default:
+            return UART_DATA_8_BITS;
     }
 }
 
-/**
- * @brief 将整数值转换为 UART 停止位枚举
- */
 static uart_stop_bits_t to_stop_bits(int bits)
 {
-    switch (bits) {
-        case 2: return UART_STOP_BITS_2;
-        default: return UART_STOP_BITS_1;
-    }
+    return (bits == 2) ? UART_STOP_BITS_2 : UART_STOP_BITS_1;
 }
 
-/**
- * @brief 将整数值转换为 UART 校验位枚举
- */
-static uart_parity_t to_parity(int p)
+static uart_parity_t to_parity(int parity)
 {
-    switch (p) {
-        case 1: return UART_PARITY_ODD;
-        case 2: return UART_PARITY_EVEN;
-        default: return UART_PARITY_DISABLE;
+    switch (parity) {
+        case 1:
+            return UART_PARITY_ODD;
+        case 2:
+            return UART_PARITY_EVEN;
+        default:
+            return UART_PARITY_DISABLE;
     }
 }
 
-/**
- * @brief UART 接收任务
- *
- * 持续从 UART 读取数据，写入 tx_ringbuf。
- * 若环形缓冲区满则丢弃数据并输出警告。
- */
 static void uart_rx_task(void *arg)
 {
     uart_service_t *svc = (uart_service_t *)arg;
     uint8_t *buf = malloc(UART_RD_BUF_SIZE);
+
     if (!buf) {
         ESP_LOGE(TAG, "[%s] Failed to alloc RX buf", svc->name);
+        svc->rx_task_handle = NULL;
         vTaskDelete(NULL);
         return;
     }
@@ -80,22 +63,17 @@ static void uart_rx_task(void *arg)
     while (svc->running) {
         int len = uart_read_bytes(svc->uart_num, buf, UART_RD_BUF_SIZE, pdMS_TO_TICKS(100));
         if (len > 0 && svc->tx_ringbuf) {
-            BaseType_t ret = xRingbufferSend(svc->tx_ringbuf, buf, len, pdMS_TO_TICKS(100));
-            if (ret != pdTRUE) {
+            if (xRingbufferSend(svc->tx_ringbuf, buf, (size_t)len, pdMS_TO_TICKS(100)) != pdTRUE) {
                 ESP_LOGW(TAG, "[%s] TX ringbuf full, %d bytes dropped", svc->name, len);
             }
         }
     }
 
     free(buf);
+    svc->rx_task_handle = NULL;
     vTaskDelete(NULL);
 }
 
-/**
- * @brief UART 发送任务
- *
- * 从 rx_ringbuf 读取来自 TCP 的数据，写入 UART。
- */
 static void uart_tx_task(void *arg)
 {
     uart_service_t *svc = (uart_service_t *)arg;
@@ -111,14 +89,12 @@ static void uart_tx_task(void *arg)
         }
     }
 
+    svc->tx_task_handle = NULL;
     vTaskDelete(NULL);
 }
 
-/**
- * @brief 初始化单个 UART 服务结构体
- */
 static void init_service(uart_service_t *svc, uart_port_t port, int tx, int rx,
-                         int baud, int db, int sb, int par, int tcp_port, const char *name)
+                         int baud, int db, int sb, int parity, int tcp_port, const char *name)
 {
     svc->uart_num = port;
     svc->tx_pin = tx;
@@ -126,22 +102,17 @@ static void init_service(uart_service_t *svc, uart_port_t port, int tx, int rx,
     svc->baud = baud;
     svc->data_bits = db;
     svc->stop_bits = sb;
-    svc->parity = par;
+    svc->parity = parity;
     svc->tcp_port = tcp_port;
-    svc->name = name;
     svc->tx_ringbuf = NULL;
     svc->rx_ringbuf = NULL;
     svc->uart_evt_queue = NULL;
     svc->rx_task_handle = NULL;
     svc->tx_task_handle = NULL;
+    svc->name = name;
     svc->running = false;
 }
 
-/**
- * @brief 初始化 UART 服务模块
- *
- * 配置 UART1 和 UART2 的硬件参数，安装驱动，创建环形缓冲区。
- */
 esp_err_t app_uart_srv_init(void)
 {
     app_config_t *c = &g_config;
@@ -158,7 +129,6 @@ esp_err_t app_uart_srv_init(void)
 
     for (int i = 0; i < 2; i++) {
         uart_service_t *svc = &s_services[i];
-
         uart_config_t uart_cfg = {
             .baud_rate = svc->baud,
             .data_bits = to_word_length(svc->data_bits),
@@ -187,60 +157,75 @@ esp_err_t app_uart_srv_init(void)
     return ESP_OK;
 }
 
-/**
- * @brief 启动指定 UART 端口的数据收发任务
- */
+uart_service_t *app_uart_srv_get(uart_port_t uart_num)
+{
+    for (int i = 0; i < 2; i++) {
+        if (s_services[i].uart_num == uart_num) {
+            return &s_services[i];
+        }
+    }
+    return NULL;
+}
+
 void app_uart_srv_start(uart_port_t uart_num)
 {
     uart_service_t *svc = app_uart_srv_get(uart_num);
-    if (!svc || svc->running) return;
+    if (!svc || svc->running) {
+        return;
+    }
 
     svc->running = true;
 
     char name[16];
     snprintf(name, sizeof(name), "u%d_rx", uart_num);
-    xTaskCreate(uart_rx_task, name, UART_SRV_TASK_STACK, svc, UART_SRV_TASK_PRIORITY, &svc->rx_task_handle);
+    if (xTaskCreate(uart_rx_task, name, UART_SRV_TASK_STACK, svc,
+                    UART_SRV_TASK_PRIORITY, &svc->rx_task_handle) != pdPASS) {
+        svc->running = false;
+        ESP_LOGE(TAG, "[%s] failed to create RX task", svc->name);
+        return;
+    }
 
     snprintf(name, sizeof(name), "u%d_tx", uart_num);
-    xTaskCreate(uart_tx_task, name, UART_SRV_TASK_STACK, svc, UART_SRV_TASK_PRIORITY, &svc->tx_task_handle);
+    if (xTaskCreate(uart_tx_task, name, UART_SRV_TASK_STACK, svc,
+                    UART_SRV_TASK_PRIORITY, &svc->tx_task_handle) != pdPASS) {
+        svc->running = false;
+        ESP_LOGE(TAG, "[%s] failed to create TX task", svc->name);
+        return;
+    }
 
     ESP_LOGI(TAG, "[%s] started", svc->name);
 }
 
-/**
- * @brief 停止指定 UART 端口的数据收发任务
- */
 void app_uart_srv_stop(uart_port_t uart_num)
 {
     uart_service_t *svc = app_uart_srv_get(uart_num);
-    if (!svc || !svc->running) return;
+    if (!svc || !svc->running) {
+        return;
+    }
 
     svc->running = false;
-    vTaskDelay(pdMS_TO_TICKS(300));
+    for (int i = 0; i < 10 && (svc->rx_task_handle || svc->tx_task_handle); i++) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
 
-    if (svc->rx_task_handle) { vTaskDelete(svc->rx_task_handle); svc->rx_task_handle = NULL; }
-    if (svc->tx_task_handle) { vTaskDelete(svc->tx_task_handle); svc->tx_task_handle = NULL; }
+    if (svc->rx_task_handle || svc->tx_task_handle) {
+        ESP_LOGW(TAG, "[%s] tasks are still shutting down", svc->name);
+    }
 
     ESP_LOGI(TAG, "[%s] stopped", svc->name);
 }
 
-uart_service_t *app_uart_srv_get(uart_port_t uart_num)
-{
-    for (int i = 0; i < 2; i++) {
-        if (s_services[i].uart_num == uart_num) return &s_services[i];
-    }
-    return NULL;
-}
-
-/**
- * @brief 向 UART 发送数据（外部调用，如 TCP 服务）
- *
- * 将数据写入 rx_ringbuf，由 uart_tx_task 取出并发送。
- */
 esp_err_t app_uart_srv_send(uart_port_t uart_num, const uint8_t *data, size_t len)
 {
     uart_service_t *svc = app_uart_srv_get(uart_num);
-    if (!svc || !svc->running || !svc->rx_ringbuf) return ESP_ERR_INVALID_STATE;
-    BaseType_t ret = xRingbufferSend(svc->rx_ringbuf, data, len, pdMS_TO_TICKS(200));
-    return (ret == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+    if (len == 0) {
+        return ESP_OK;
+    }
+    if (!svc || !svc->running || !svc->rx_ringbuf) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    return (xRingbufferSend(svc->rx_ringbuf, data, len, pdMS_TO_TICKS(200)) == pdTRUE)
+               ? ESP_OK
+               : ESP_ERR_TIMEOUT;
 }

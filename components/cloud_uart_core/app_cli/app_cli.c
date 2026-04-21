@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "app_cli";
@@ -189,7 +190,11 @@ static int cmd_reboot(int argc, char **argv)
 static int cmd_factory_reset(int argc, char **argv)
 {
     printf("Factory reset: erasing all config...\n");
-    app_config_reset();
+    esp_err_t err = app_config_reset();
+    if (err != ESP_OK) {
+        printf("Factory reset FAILED: %s\n", esp_err_to_name(err));
+        return 1;
+    }
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();
@@ -342,5 +347,7 @@ esp_err_t app_cli_init(void)
 
 void app_cli_start(void)
 {
-    xTaskCreate(cli_task, "cli_task", CLI_TASK_STACK_SIZE, NULL, CLI_TASK_PRIORITY, NULL);
+    if (xTaskCreate(cli_task, "cli_task", CLI_TASK_STACK_SIZE, NULL, CLI_TASK_PRIORITY, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create CLI task");
+    }
 }
