@@ -1,5 +1,6 @@
 #include "app_config.h"
 
+#include <ctype.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -9,13 +10,53 @@
 static const char *TAG = "app_config";
 static const char *NVS_NAMESPACE = "cloud_uart";
 
-#define SAVE_OR_RECORD(expr, first_err)                 \
-    do {                                                \
-        esp_err_t __err = (expr);                       \
+#define SAVE_OR_RECORD(expr, first_err)                  \
+    do {                                                 \
+        esp_err_t __err = (expr);                        \
         if ((__err != ESP_OK) && ((first_err) == ESP_OK)) { \
-            (first_err) = __err;                        \
-        }                                               \
+            (first_err) = __err;                         \
+        }                                                \
     } while (0)
+
+static bool is_valid_led_order(const char *order)
+{
+    char a;
+    char b;
+    char c;
+
+    if (!order || strlen(order) != 3) {
+        return false;
+    }
+
+    a = (char)toupper((unsigned char)order[0]);
+    b = (char)toupper((unsigned char)order[1]);
+    c = (char)toupper((unsigned char)order[2]);
+
+    if ((a != 'R' && a != 'G' && a != 'B') ||
+        (b != 'R' && b != 'G' && b != 'B') ||
+        (c != 'R' && c != 'G' && c != 'B')) {
+        return false;
+    }
+
+    return (a != b) && (a != c) && (b != c);
+}
+
+static void normalize_led_order(const char *src, char *dst, size_t len)
+{
+    if (!dst || len < 4) {
+        return;
+    }
+
+    if (!is_valid_led_order(src)) {
+        strlcpy(dst, APP_DEFAULT_STATUS_LED_ORDER, len);
+        return;
+    }
+
+    dst[0] = (char)toupper((unsigned char)src[0]);
+    dst[1] = (char)toupper((unsigned char)src[1]);
+    dst[2] = (char)toupper((unsigned char)src[2]);
+    dst[3] = '\0';
+}
 
 void app_config_set_defaults(app_config_t *cfg)
 {
@@ -50,6 +91,11 @@ void app_config_set_defaults(app_config_t *cfg)
     cfg->udp_port = APP_DEFAULT_UDP_PORT;
     cfg->udp_discovery_enable = APP_DEFAULT_UDP_DISCOVERY;
     cfg->target_ctrl_enable = APP_DEFAULT_TARGET_CTRL;
+
+    cfg->status_led_enable = APP_DEFAULT_STATUS_LED_ENABLE;
+    cfg->status_led_gpio = APP_DEFAULT_STATUS_LED_GPIO;
+    cfg->status_led_brightness = APP_DEFAULT_STATUS_LED_BRIGHTNESS;
+    strlcpy(cfg->status_led_order, APP_DEFAULT_STATUS_LED_ORDER, sizeof(cfg->status_led_order));
 }
 
 static esp_err_t read_str(nvs_handle_t h, const char *key, char *buf, size_t len)
@@ -168,6 +214,12 @@ esp_err_t app_config_load(app_config_t *cfg)
     read_bool(h, "udp_disc", &cfg->udp_discovery_enable);
     read_bool(h, "target_ctrl", &cfg->target_ctrl_enable);
 
+    read_bool(h, "led_enable", &cfg->status_led_enable);
+    read_int(h, "led_gpio", &cfg->status_led_gpio);
+    read_int(h, "led_brightness", &cfg->status_led_brightness);
+    read_str(h, "led_order", cfg->status_led_order, sizeof(cfg->status_led_order));
+    normalize_led_order(cfg->status_led_order, cfg->status_led_order, sizeof(cfg->status_led_order));
+
     nvs_close(h);
     ESP_LOGI(TAG, "Config loaded from NVS");
     return ESP_OK;
@@ -212,6 +264,11 @@ esp_err_t app_config_save(const app_config_t *cfg)
     SAVE_OR_RECORD(write_int(h, "udp_port", cfg->udp_port), first_err);
     SAVE_OR_RECORD(write_bool(h, "udp_disc", cfg->udp_discovery_enable), first_err);
     SAVE_OR_RECORD(write_bool(h, "target_ctrl", cfg->target_ctrl_enable), first_err);
+
+    SAVE_OR_RECORD(write_bool(h, "led_enable", cfg->status_led_enable), first_err);
+    SAVE_OR_RECORD(write_int(h, "led_gpio", cfg->status_led_gpio), first_err);
+    SAVE_OR_RECORD(write_int(h, "led_brightness", cfg->status_led_brightness), first_err);
+    SAVE_OR_RECORD(write_str(h, "led_order", cfg->status_led_order), first_err);
 
     if (first_err != ESP_OK) {
         ESP_LOGE(TAG, "Config save aborted before commit: %s", esp_err_to_name(first_err));

@@ -7,7 +7,8 @@ set(CLOUD_UART_CORE_SRC_DIRS
     app_tcp_srv
     app_udp_discovery
     app_target_ctrl
-    app_ota)
+    app_ota
+    app_status_led)
 
 set(CLOUD_UART_CORE_INCLUDE_DIRS
     app_config
@@ -18,7 +19,8 @@ set(CLOUD_UART_CORE_INCLUDE_DIRS
     app_tcp_srv
     app_udp_discovery
     app_target_ctrl
-    app_ota)
+    app_ota
+    app_status_led)
 
 set(CLOUD_UART_CORE_REQUIRES
     nvs_flash
@@ -29,7 +31,12 @@ set(CLOUD_UART_CORE_REQUIRES
     esp_netif
     driver
     esp_ringbuf
-    lwip)
+    lwip
+    esp_driver_rmt
+    esp_http_client
+    esp_https_ota
+    app_update
+    mbedtls)
 
 idf_component_register(
     SRC_DIRS ${CLOUD_UART_CORE_SRC_DIRS}

@@ -10,6 +10,7 @@
 #include "app_config.h"
 #include "app_main.h"
 #include "app_ota.h"
+#include "app_status_led.h"
 #include "app_target_ctrl.h"
 #include "app_tcp_srv.h"
 #include "app_uart_srv.h"
@@ -49,6 +50,17 @@ void app_main(void)
         ESP_LOGW(TAG, "Config load failed, continuing with defaults: %s", esp_err_to_name(ret));
     }
 
+    ret = app_status_led_init();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Status LED init failed: %s", esp_err_to_name(ret));
+    }
+    app_status_led_set(APP_LED_STATUS_BOOTING);
+
+    ret = app_ota_init();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "OTA init warning: %s", esp_err_to_name(ret));
+    }
+
     ret = app_boot_mode_init();
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Boot mode init returned: %s", esp_err_to_name(ret));
@@ -60,12 +72,14 @@ void app_main(void)
              mode == APP_MODE_SAFE ? "SAFE" : "NORMAL");
 
     if (app_cli_init() != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "CLI init failed");
         return;
     }
     app_cli_start();
 
     if (mode == APP_MODE_CONFIG || mode == APP_MODE_SAFE) {
+        app_status_led_set(APP_LED_STATUS_CONFIG_MODE);
         ESP_LOGI(TAG, "Config/Safe mode: only CLI active. Configure and 'save' + 'reboot'.");
         return;
     }
@@ -74,6 +88,7 @@ void app_main(void)
 
     ret = app_wifi_init();
     if (ret != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "WiFi init failed: %s", esp_err_to_name(ret));
         return;
     }
@@ -81,16 +96,19 @@ void app_main(void)
     if (strlen(g_config.wifi_ssid) > 0) {
         ret = app_wifi_connect();
         if (ret != ESP_OK) {
+            app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
             ESP_LOGE(TAG, "WiFi connect failed - use CLI to configure: %s", esp_err_to_name(ret));
             return;
         }
     } else {
+        app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
         ESP_LOGW(TAG, "No WiFi SSID configured - use CLI to set 'wifi.ssid' and 'wifi.pass'");
         return;
     }
 
     ret = app_uart_srv_init();
     if (ret != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "UART service init failed: %s", esp_err_to_name(ret));
         return;
     }
@@ -99,6 +117,7 @@ void app_main(void)
 
     ret = app_tcp_srv_init();
     if (ret != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "TCP service init failed: %s", esp_err_to_name(ret));
         return;
     }
@@ -106,6 +125,7 @@ void app_main(void)
 
     ret = app_udp_discovery_init();
     if (ret != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "UDP discovery init failed: %s", esp_err_to_name(ret));
         return;
     }
@@ -113,15 +133,11 @@ void app_main(void)
 
     ret = app_target_ctrl_init();
     if (ret != ESP_OK) {
+        app_status_led_set(APP_LED_STATUS_ERROR);
         ESP_LOGE(TAG, "Target control init failed: %s", esp_err_to_name(ret));
         return;
     }
 
-    ret = app_ota_init();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "OTA init failed: %s", esp_err_to_name(ret));
-        return;
-    }
-
+    app_status_led_set(APP_LED_STATUS_WIFI_CONNECTED);
     ESP_LOGI(TAG, "=== System ready ===");
 }

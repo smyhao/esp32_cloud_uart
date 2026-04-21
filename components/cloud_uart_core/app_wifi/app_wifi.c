@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "app_main.h"
+#include "app_status_led.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -25,7 +26,7 @@ static bool s_wifi_started = false;
 static bool s_wifi_inited = false;
 
 #define WIFI_CONNECTED_BIT BIT0
-#define WIFI_FAIL_BIT BIT1
+#define WIFI_FAIL_BIT      BIT1
 
 static void reconnect_timer_cb(void *arg)
 {
@@ -43,13 +44,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t evt_base, int32_t evt
 {
     if (evt_base == WIFI_EVENT && evt_id == WIFI_EVENT_STA_START) {
         xEventGroupClearBits(s_wifi_evt_group, WIFI_FAIL_BIT);
+        app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
         esp_wifi_connect();
         return;
     }
 
     if (evt_base == WIFI_EVENT && evt_id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *event = (wifi_event_sta_disconnected_t *)evt_data;
         s_connected = false;
         xEventGroupClearBits(s_wifi_evt_group, WIFI_CONNECTED_BIT);
+        app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
 
         if (s_retry_count < MAX_WIFI_RECONNECT_RETRIES) {
             int delay_ms = WIFI_RECONNECT_DELAY_MS * (s_retry_count + 1);
@@ -57,7 +61,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t evt_base, int32_t evt
                 delay_ms = 60000;
             }
 
-            ESP_LOGW(TAG, "WiFi disconnected, retry %d in %d ms", s_retry_count, delay_ms);
+            ESP_LOGW(TAG, "WiFi disconnected, reason=%d, retry %d in %d ms",
+                     event ? event->reason : -1, s_retry_count, delay_ms);
             s_retry_count++;
 
             if (s_reconnect_timer) {
@@ -81,6 +86,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t evt_base, int32_t evt
         }
         xEventGroupClearBits(s_wifi_evt_group, WIFI_FAIL_BIT);
         xEventGroupSetBits(s_wifi_evt_group, WIFI_CONNECTED_BIT);
+        app_status_led_set(APP_LED_STATUS_WIFI_CONNECTED);
     }
 }
 
@@ -152,12 +158,14 @@ esp_err_t app_wifi_connect(void)
 
     if (strlen(c->wifi_ssid) == 0) {
         ESP_LOGE(TAG, "No SSID configured");
+        app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
         return ESP_ERR_INVALID_STATE;
     }
 
     xEventGroupClearBits(s_wifi_evt_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
     s_connected = false;
     s_retry_count = 0;
+    app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
 
     strlcpy((char *)wifi_cfg.sta.ssid, c->wifi_ssid, sizeof(wifi_cfg.sta.ssid));
     strlcpy((char *)wifi_cfg.sta.password, c->wifi_password, sizeof(wifi_cfg.sta.password));
@@ -220,6 +228,7 @@ esp_err_t app_wifi_connect(void)
 
     if ((bits & (WIFI_CONNECTED_BIT | WIFI_FAIL_BIT)) == 0) {
         ESP_LOGE(TAG, "Timed out waiting for WiFi connection");
+        app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
         return ESP_ERR_TIMEOUT;
     }
 
@@ -229,6 +238,7 @@ esp_err_t app_wifi_connect(void)
     }
 
     ESP_LOGE(TAG, "Failed to connect to AP");
+    app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
     return ESP_FAIL;
 }
 
@@ -239,6 +249,7 @@ void app_wifi_disconnect(void)
     if (s_reconnect_timer) {
         esp_timer_stop(s_reconnect_timer);
     }
+    app_status_led_set(APP_LED_STATUS_WIFI_DISCONNECTED);
     esp_wifi_disconnect();
 }
 
