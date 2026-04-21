@@ -1,0 +1,12 @@
+{
+  "C_Cpp.intelliSenseEngine": "default",
+  "idf.openOcdConfigs": [
+    "board/esp32s3-builtin.cfg"
+  ],
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32s3"
+  },
+  "idf.currentSetup": "h:\\espressif\\esp-idf_directory\\v5.5.4\\esp-idf",
+  "idf.flashType": "UART",
+  "idf.portWin": "COM11"
+}

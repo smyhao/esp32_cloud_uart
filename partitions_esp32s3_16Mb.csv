@@ -1,0 +1,9 @@
+# ESP-IDF Partition Table (16MB Flash, OTA support)
+# Name,     Type, SubType,  Offset,   Size,    Flags
+nvs,        data, nvs,      0x9000,   0x6000,  encrypted
+phy_init,   data, phy,      0xf000,   0x1000,  encrypted
+otadata,    data, ota,      0x20000,  0x2000,  encrypted
+ota_0,      app,  ota_0,    0x100000, 0x180000,encrypted
+ota_1,      app,  ota_1,    0x280000, 0x180000,encrypted
+vfs,        data, fat,      0x400000, 0x800000,encrypted
+storage,    data, spiffs,   0xC00000, 0x400000,encrypted

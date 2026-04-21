@@ -1,0 +1,32 @@
+# Build output
+build/
+managed_components/
+
+# sdkconfig backup
+sdkconfig.old
+
+# IDE
+.clangd/
+compile_commands.json
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Claude Code
+.claude/
+
+# Temp
+*~
+*.swp
+*.bak
+*.tmp
+*.log
+
+# Prompt files
+promptA.md
