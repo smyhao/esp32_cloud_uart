@@ -144,4 +144,5 @@ components/
 ## 更多文档
 
 - 详细手册：[USER_MANUAL.md](./USER_MANUAL.md)
+- AI 开发上下文：[AI_DEV_CONTEXT.md](./AI_DEV_CONTEXT.md)
 - 设计任务书：[promptA.md](./promptA.md)
