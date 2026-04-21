@@ -58,6 +58,7 @@ cloud_uart> reboot
 - 连接 `TCP 8081` 访问 `UART1`
 - 连接 `TCP 8082` 访问 `UART2`
 - 向 `UDP 9090` 广播 `CLOUD_UART_DISCOVER` 可发现设备
+- 通过 `UDP 9090` 发送 `CLOUD_UART_AUTH` 认证后可远程管理（配置、OTA、重启）
 
 ### 4. 校准 RGB 灯顺序
 
@@ -122,6 +123,8 @@ cloud_uart> ota https://your-server/path/firmware.bin
 - `uart2.baud <rate>`
 - `device.name <name>`
 - `token <value>`
+- `admin.user <username>`
+- `admin.pass <password>`
 - `led.enable on|off`
 - `led.gpio <gpio>`
 - `led.brightness <0-255>`

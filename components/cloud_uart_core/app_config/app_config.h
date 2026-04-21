@@ -13,6 +13,8 @@
 
 #define APP_DEFAULT_DEVICE_NAME           "esp32s3_cloud_uart"
 #define APP_DEFAULT_ADMIN_TOKEN           "admin123"
+#define APP_DEFAULT_ADMIN_USER            "admin"
+#define APP_DEFAULT_ADMIN_PASSWORD        "admin"
 
 #define APP_DEFAULT_UART1_BAUD            115200
 #define APP_DEFAULT_UART1_DATA_BITS       8
@@ -46,6 +48,8 @@ typedef struct {
     char wifi_netmask[16];
     char device_name[32];
     char admin_token[32];
+    char admin_user[32];
+    char admin_password[32];
 
     int uart1_baud;
     int uart1_data_bits;

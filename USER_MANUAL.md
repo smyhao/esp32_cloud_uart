@@ -144,6 +144,114 @@ CLOUD_UART_DISCOVER
 CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|ver=1.0.0|tcp1=8081|tcp2=8082|online=1
 ```
 
+### 6.3 UDP 远程管理
+
+设备支持通过同一 UDP 端口进行远程管理。所有管理命令需要先通过账号密码认证获取令牌，再使用令牌执行操作。
+
+默认管理账号：`admin`，默认密码：`admin`（可通过配置模式 CLI 的 `admin.user` 和 `admin.pass` 命令修改）。
+
+#### 6.3.1 认证
+
+请求：
+
+```text
+CLOUD_UART_AUTH|user=admin|pass=admin
+```
+
+成功响应：
+
+```text
+CLOUD_UART_AUTH_OK|token=a1b2c3d4e5f6...
+```
+
+失败响应：
+
+```text
+CLOUD_UART_AUTH_FAIL
+```
+
+令牌有效期 5 分钟，每次操作自动续期。
+
+#### 6.3.2 获取配置
+
+请求：
+
+```text
+CLOUD_UART_CONFIG_GET|token=<token>
+```
+
+响应示例：
+
+```text
+CLOUD_UART_OK|device_name=esp32s3_cloud_uart|wifi_ssid=MyWiFi|dhcp=1|...
+```
+
+#### 6.3.3 修改配置
+
+请求：
+
+```text
+CLOUD_UART_CONFIG_SET|token=<token>|key=wifi_ssid|value=NewSSID
+```
+
+支持的 key：`wifi_ssid`、`wifi_password`、`wifi_dhcp`、`wifi_ip`、`wifi_gw`、`wifi_mask`、`device_name`、`admin_token`、`admin_user`、`admin_password`、`uart1_baud`、`uart2_baud`、`tcp_port_uart1`、`tcp_port_uart2`、`udp_port`、`led_enable`、`led_brightness`、`led_order`
+
+成功响应：`CLOUD_UART_OK`
+
+失败响应：`CLOUD_UART_FAIL|error=unknown_key:xxx`
+
+#### 6.3.4 保存配置
+
+请求：
+
+```text
+CLOUD_UART_SAVE|token=<token>
+```
+
+成功响应：`CLOUD_UART_OK`
+
+#### 6.3.5 远程 OTA
+
+请求：
+
+```text
+CLOUD_UART_OTA|token=<token>|url=https://example.com/firmware.bin
+```
+
+响应：`CLOUD_UART_OTA_STARTING`（OTA 在后台异步执行，成功后自动重启）
+
+#### 6.3.6 远程重启
+
+请求：
+
+```text
+CLOUD_UART_REBOOT|token=<token>
+```
+
+响应：`CLOUD_UART_OK`
+
+#### 6.3.7 典型远程管理流程
+
+```text
+# 1. 发现设备
+→ CLOUD_UART_DISCOVER
+← CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|...
+
+# 2. 认证
+→ CLOUD_UART_AUTH|user=admin|pass=admin
+← CLOUD_UART_AUTH_OK|token=a1b2c3...
+
+# 3. 修改配置
+→ CLOUD_UART_CONFIG_SET|token=a1b2c3...|key=wifi_ssid|value=NewSSID
+← CLOUD_UART_OK
+
+# 4. 保存并重启
+→ CLOUD_UART_SAVE|token=a1b2c3...
+← CLOUD_UART_OK
+→ CLOUD_UART_REBOOT|token=a1b2c3...
+← CLOUD_UART_OK
+```
+
 ## 7. CLI 命令
 
 > **注意**：CLI 命令按模式分为两类。普通模式下只能使用只读命令，修改类命令仅在配置模式和安全模式下可用。
@@ -178,6 +286,8 @@ CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|ver=1.0.0|tcp1=8081|t
 
 - `device.name <name>`
 - `token <value>`
+- `admin.user <username>` — 设置管理账号（用于 UDP 远程管理认证）
+- `admin.pass <password>` — 设置管理密码（用于 UDP 远程管理认证）
 
 ### 7.6 状态灯相关命令（配置模式可用）
 
@@ -294,6 +404,8 @@ cloud_uart> ota https://example.com/firmware.bin
 
 - 设备名：`esp32s3_cloud_uart`
 - 管理令牌：`admin123`
+- 管理账号：`admin`
+- 管理密码：`admin`
 - `UART1` 波特率：`115200`
 - `UART2` 波特率：`115200`
 - `TCP UART1`：`8081`

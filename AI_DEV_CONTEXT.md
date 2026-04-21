@@ -249,11 +249,28 @@ Responsibilities:
 
 - answer LAN discovery packets
 - return basic metadata like device name, IP, version, and ports
+- provide authenticated remote management (config get/set, OTA, save, reboot)
 
-Protocol:
+Discovery protocol (unchanged):
 
 - request: `CLOUD_UART_DISCOVER`
 - response starts with: `CLOUD_UART_RESPONSE`
+
+Management protocol (all on same UDP port):
+
+1. Auth: `CLOUD_UART_AUTH|user=<user>|pass=<pass>` → `CLOUD_UART_AUTH_OK|token=<hex>` or `CLOUD_UART_AUTH_FAIL`
+2. Config get: `CLOUD_UART_CONFIG_GET|token=<token>` → `CLOUD_UART_OK|key=value|...`
+3. Config set: `CLOUD_UART_CONFIG_SET|token=<token>|key=<key>|value=<value>` → `CLOUD_UART_OK` or `CLOUD_UART_FAIL`
+4. OTA: `CLOUD_UART_OTA|token=<token>|url=<https-url>` → `CLOUD_UART_OTA_STARTING` or `CLOUD_UART_FAIL`
+5. Save: `CLOUD_UART_SAVE|token=<token>` → `CLOUD_UART_OK` or `CLOUD_UART_FAIL`
+6. Reboot: `CLOUD_UART_REBOOT|token=<token>` → `CLOUD_UART_OK`
+
+Session management:
+
+- single session token in static memory
+- generated with `esp_fill_random()`
+- expires after 5 minutes of inactivity
+- only one active session at a time
 
 ### 6.8 `app_target_ctrl`
 
@@ -328,6 +345,8 @@ Important persisted fields include:
 - device:
   - `device_name`
   - `admin_token`
+  - `admin_user`
+  - `admin_password`
 - UART:
   - `uart1_baud`
   - `uart1_data_bits`
@@ -402,6 +421,8 @@ Modify commands (config / safe mode only):
 - device:
   - `device.name`
   - `token`
+  - `admin.user`
+  - `admin.pass`
 - LED:
   - `led.enable`
   - `led.gpio`

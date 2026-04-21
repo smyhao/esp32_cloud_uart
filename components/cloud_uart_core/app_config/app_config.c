@@ -75,6 +75,8 @@ void app_config_set_defaults(app_config_t *cfg)
 
     strlcpy(cfg->device_name, APP_DEFAULT_DEVICE_NAME, sizeof(cfg->device_name));
     strlcpy(cfg->admin_token, APP_DEFAULT_ADMIN_TOKEN, sizeof(cfg->admin_token));
+    strlcpy(cfg->admin_user, APP_DEFAULT_ADMIN_USER, sizeof(cfg->admin_user));
+    strlcpy(cfg->admin_password, APP_DEFAULT_ADMIN_PASSWORD, sizeof(cfg->admin_password));
 
     cfg->uart1_baud = APP_DEFAULT_UART1_BAUD;
     cfg->uart1_data_bits = APP_DEFAULT_UART1_DATA_BITS;
@@ -197,6 +199,8 @@ esp_err_t app_config_load(app_config_t *cfg)
     read_str(h, "wifi_mask", cfg->wifi_netmask, sizeof(cfg->wifi_netmask));
     read_str(h, "device_name", cfg->device_name, sizeof(cfg->device_name));
     read_str(h, "admin_token", cfg->admin_token, sizeof(cfg->admin_token));
+    read_str(h, "admin_user", cfg->admin_user, sizeof(cfg->admin_user));
+    read_str(h, "admin_pass", cfg->admin_password, sizeof(cfg->admin_password));
 
     read_int(h, "uart1_baud", &cfg->uart1_baud);
     read_int(h, "uart1_data_bits", &cfg->uart1_data_bits);
@@ -248,6 +252,8 @@ esp_err_t app_config_save(const app_config_t *cfg)
     SAVE_OR_RECORD(write_str(h, "wifi_mask", cfg->wifi_netmask), first_err);
     SAVE_OR_RECORD(write_str(h, "device_name", cfg->device_name), first_err);
     SAVE_OR_RECORD(write_str(h, "admin_token", cfg->admin_token), first_err);
+    SAVE_OR_RECORD(write_str(h, "admin_user", cfg->admin_user), first_err);
+    SAVE_OR_RECORD(write_str(h, "admin_pass", cfg->admin_password), first_err);
 
     SAVE_OR_RECORD(write_int(h, "uart1_baud", cfg->uart1_baud), first_err);
     SAVE_OR_RECORD(write_int(h, "uart1_data_bits", cfg->uart1_data_bits), first_err);

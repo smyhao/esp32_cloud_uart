@@ -28,7 +28,7 @@
 #define TCP_SRV_TASK_STACK 4096
 #define TCP_SRV_TASK_PRIORITY 5
 
-#define UDP_TASK_STACK_SIZE 3072
+#define UDP_TASK_STACK_SIZE 5120
 #define UDP_TASK_PRIORITY 3
 
 extern app_config_t g_config;

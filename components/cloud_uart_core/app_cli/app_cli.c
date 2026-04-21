@@ -44,6 +44,8 @@ static int cmd_led_test(int argc, char **argv);
 static int cmd_led_rgb(int argc, char **argv);
 static int cmd_ota(int argc, char **argv);
 static int cmd_ip(int argc, char **argv);
+static int cmd_set_admin_user(int argc, char **argv);
+static int cmd_set_admin_pass(int argc, char **argv);
 
 static void register_commands(void)
 {
@@ -69,6 +71,8 @@ static void register_commands(void)
         { .command = "uart2.baud", .help = "Set UART2 baud rate: uart2.baud <rate>", .func = &cmd_set_uart2_baud },
         { .command = "token", .help = "Set admin token: token <value>", .func = &cmd_set_token },
         { .command = "device.name", .help = "Set device name: device.name <name>", .func = &cmd_set_device_name },
+        { .command = "admin.user", .help = "Set admin username: admin.user <name>", .func = &cmd_set_admin_user },
+        { .command = "admin.pass", .help = "Set admin password: admin.pass <password>", .func = &cmd_set_admin_pass },
         { .command = "led.enable", .help = "Enable/disable status LED: led.enable on|off", .func = &cmd_set_led_enable },
         { .command = "led.gpio", .help = "Set status LED GPIO: led.gpio <gpio>", .func = &cmd_set_led_gpio },
         { .command = "led.brightness", .help = "Set status LED brightness: led.brightness <0-255>", .func = &cmd_set_led_brightness },
@@ -110,6 +114,8 @@ static int cmd_help(int argc, char **argv)
         printf("  uart2.baud <val>         - Set UART2 baud rate\n");
         printf("  token <val>              - Set admin token\n");
         printf("  device.name <val>        - Set device name\n");
+        printf("  admin.user <val>         - Set admin username\n");
+        printf("  admin.pass <val>         - Set admin password\n");
         printf("  led.enable on|off        - Enable or disable status LED\n");
         printf("  led.gpio <gpio>          - Set status LED GPIO\n");
         printf("  led.brightness <0-255>   - Set status LED brightness\n");
@@ -153,6 +159,8 @@ static int cmd_show(int argc, char **argv)
     printf("  Mode:        %s\n", mode_str);
     printf("  Device Name: %s\n", c->device_name);
     printf("  Token:       %s\n", c->admin_token);
+    printf("  Admin User:  %s\n", c->admin_user);
+    printf("  Admin Pass:  %s\n", strlen(c->admin_password) > 0 ? "******" : "(empty)");
     printf("  Version:     %s\n", APP_FIRMWARE_VERSION);
     printf("\n=== Wi-Fi ===\n");
     printf("  SSID:        %s\n", c->wifi_ssid);
@@ -400,6 +408,26 @@ static int cmd_set_token(int argc, char **argv)
     }
     join_args(argc, argv, g_config.admin_token, sizeof(g_config.admin_token));
     printf("admin_token set.\n");
+    return 0;
+}
+
+static int cmd_set_admin_user(int argc, char **argv)
+{
+    if (require_arg(argc, "admin.user") < 0) {
+        return 1;
+    }
+    join_args(argc, argv, g_config.admin_user, sizeof(g_config.admin_user));
+    printf("admin_user = %s\n", g_config.admin_user);
+    return 0;
+}
+
+static int cmd_set_admin_pass(int argc, char **argv)
+{
+    if (require_arg(argc, "admin.pass") < 0) {
+        return 1;
+    }
+    join_args(argc, argv, g_config.admin_password, sizeof(g_config.admin_password));
+    printf("admin_password set.\n");
     return 0;
 }
 
