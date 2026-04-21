@@ -59,6 +59,8 @@ idf.py -p COMx flash monitor
 
 如果还没有保存 Wi-Fi 信息，设备不会正常联网，会等待你在串口 CLI 中设置参数。
 
+> **注意**：修改配置需要先进入配置模式（连续快速上电 3 次），普通模式下只能使用 `help`、`show`、`ip` 命令查看信息。
+
 ### 4.2 DHCP 配网
 
 ```text
@@ -99,6 +101,17 @@ cloud_uart> ip
 - 只启动 `CLI`
 - 不启动 Wi-Fi TCP/UDP 服务
 - 状态灯逻辑颜色为黄色
+- 可使用全部 CLI 命令（包括修改配置、重启等操作）
+
+### 5.3 普通模式 CLI 限制
+
+在普通模式下，`UART0` 的 `CLI` 只能使用以下只读命令：
+
+- `help` — 查看可用命令
+- `show` — 查看当前配置
+- `ip` — 查看当前 IP 地址
+
+如需修改配置（如 Wi-Fi、串口参数、LED 设置、OTA 等），请先进入配置模式。
 
 ### 5.3 典型用途
 
@@ -133,16 +146,21 @@ CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|ver=1.0.0|tcp1=8081|t
 
 ## 7. CLI 命令
 
-### 7.1 通用命令
+> **注意**：CLI 命令按模式分为两类。普通模式下只能使用只读命令，修改类命令仅在配置模式和安全模式下可用。
 
-- `help`
-- `show`
+### 7.1 只读命令（所有模式可用）
+
+- `help` — 查看可用命令
+- `show` — 查看当前配置
+- `ip` — 查看当前 IP 地址
+
+### 7.2 通用命令（配置模式可用）
+
 - `save`
 - `reboot`
 - `factory_reset`
-- `ip`
 
-### 7.2 Wi-Fi 命令
+### 7.3 Wi-Fi 命令（配置模式可用）
 
 - `wifi.ssid <ssid>`
 - `wifi.pass <password>`
@@ -151,17 +169,17 @@ CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|ver=1.0.0|tcp1=8081|t
 - `wifi.mask <mask>`
 - `wifi.gw <gw>`
 
-### 7.3 串口参数
+### 7.4 串口参数（配置模式可用）
 
 - `uart1.baud <rate>`
 - `uart2.baud <rate>`
 
-### 7.4 设备信息
+### 7.5 设备信息（配置模式可用）
 
 - `device.name <name>`
 - `token <value>`
 
-### 7.5 状态灯相关命令
+### 7.6 状态灯相关命令（配置模式可用）
 
 - `led.enable on|off`
 - `led.gpio <gpio>`
@@ -170,7 +188,7 @@ CLOUD_UART_RESPONSE|name=esp32s3_cloud_uart|ip=192.168.5.4|ver=1.0.0|tcp1=8081|t
 - `led.test red|green|blue|yellow|cyan|magenta|white|off`
 - `led.rgb <r> <g> <b>`
 
-### 7.6 OTA 命令
+### 7.7 OTA 命令（配置模式可用）
 
 - `ota <https-url>`
 

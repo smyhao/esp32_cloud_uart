@@ -82,7 +82,8 @@ cloud_uart> ota https://your-server/path/firmware.bin
 
 - 仅启动 `CLI`
 - 不启动正常网络服务
-- 适合重新配网或修正参数
+- 可使用全部 CLI 命令（包括修改配置、OTA 等）
+- 普通模式下仅可使用 `help`、`show`、`ip` 查看信息
 
 ## 状态灯
 
@@ -99,7 +100,15 @@ cloud_uart> ota https://your-server/path/firmware.bin
 
 ## 常用命令
 
+> 普通模式下只能使用只读命令（`help`、`show`、`ip`），修改类命令需进入配置模式后使用。
+
+只读命令（所有模式）：
+
 - `show`
+- `ip`
+
+修改命令（配置模式可用）：
+
 - `save`
 - `reboot`
 - `factory_reset`
@@ -113,7 +122,6 @@ cloud_uart> ota https://your-server/path/firmware.bin
 - `uart2.baud <rate>`
 - `device.name <name>`
 - `token <value>`
-- `ip`
 - `led.enable on|off`
 - `led.gpio <gpio>`
 - `led.brightness <0-255>`

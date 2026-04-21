@@ -372,15 +372,23 @@ Assumption:
 
 ## 9. CLI Surface
 
-Important commands already implemented:
+CLI commands are mode-restricted:
+
+- **NORMAL mode**: only read-only commands are registered
+- **CONFIG / SAFE mode**: all commands are registered
+
+Read-only commands (all modes):
+
+- `help`
+- `show`
+- `ip`
+
+Modify commands (config / safe mode only):
 
 - config and maintenance:
-  - `help`
-  - `show`
   - `save`
   - `reboot`
   - `factory_reset`
-  - `ip`
 - Wi-Fi:
   - `wifi.ssid`
   - `wifi.pass`
@@ -410,7 +418,8 @@ When adding new runtime configuration, update:
 2. load/save logic in `app_config.c`
 3. `show` output
 4. CLI setter command if runtime configurable
-5. user docs if it affects operation
+5. decide whether the command is read-only or modify, place it in the correct array in `register_commands()`
+6. user docs if it affects operation
 
 ## 10. Status LED Logic
 

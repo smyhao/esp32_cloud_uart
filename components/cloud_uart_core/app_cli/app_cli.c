@@ -47,9 +47,15 @@ static int cmd_ip(int argc, char **argv);
 
 static void register_commands(void)
 {
-    const esp_console_cmd_t cmds[] = {
+    /* Read-only commands — available in all modes */
+    const esp_console_cmd_t ro_cmds[] = {
         { .command = "help", .help = "List all commands", .func = &cmd_help },
         { .command = "show", .help = "Show current config", .func = &cmd_show },
+        { .command = "ip", .help = "Show current IP address", .func = &cmd_ip },
+    };
+
+    /* Modify commands — config / safe mode only */
+    const esp_console_cmd_t cfg_cmds[] = {
         { .command = "save", .help = "Save config to NVS", .func = &cmd_save },
         { .command = "reboot", .help = "Reboot device", .func = &cmd_reboot },
         { .command = "factory_reset", .help = "Erase all config and reboot", .func = &cmd_factory_reset },
@@ -70,40 +76,54 @@ static void register_commands(void)
         { .command = "led.test", .help = "Show test color: led.test red|green|blue|yellow|cyan|magenta|white|off", .func = &cmd_led_test },
         { .command = "led.rgb", .help = "Show raw RGB value: led.rgb <r> <g> <b>", .func = &cmd_led_rgb },
         { .command = "ota", .help = "Start HTTPS OTA: ota <https-url>", .func = &cmd_ota },
-        { .command = "ip", .help = "Show current IP address", .func = &cmd_ip },
     };
 
-    for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); ++i) {
-        ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
+    for (size_t i = 0; i < sizeof(ro_cmds) / sizeof(ro_cmds[0]); ++i) {
+        ESP_ERROR_CHECK(esp_console_cmd_register(&ro_cmds[i]));
+    }
+
+    app_mode_t mode = app_boot_mode_get();
+    if (mode == APP_MODE_CONFIG || mode == APP_MODE_SAFE) {
+        for (size_t i = 0; i < sizeof(cfg_cmds) / sizeof(cfg_cmds[0]); ++i) {
+            ESP_ERROR_CHECK(esp_console_cmd_register(&cfg_cmds[i]));
+        }
     }
 }
 
 static int cmd_help(int argc, char **argv)
 {
+    app_mode_t mode = app_boot_mode_get();
+
     printf("Available commands:\n");
     printf("  help                     - List all commands\n");
     printf("  show                     - Show current config\n");
-    printf("  wifi.ssid <val>          - Set Wi-Fi SSID\n");
-    printf("  wifi.pass <val>          - Set Wi-Fi password\n");
-    printf("  wifi.mode dhcp|static    - Set IP mode\n");
-    printf("  wifi.ip <val>            - Set static IP\n");
-    printf("  wifi.mask <val>          - Set netmask\n");
-    printf("  wifi.gw <val>            - Set gateway\n");
-    printf("  uart1.baud <val>         - Set UART1 baud rate\n");
-    printf("  uart2.baud <val>         - Set UART2 baud rate\n");
-    printf("  token <val>              - Set admin token\n");
-    printf("  device.name <val>        - Set device name\n");
-    printf("  led.enable on|off        - Enable or disable status LED\n");
-    printf("  led.gpio <gpio>          - Set status LED GPIO\n");
-    printf("  led.brightness <0-255>   - Set status LED brightness\n");
-    printf("  led.order <order>        - Set LED color order\n");
-    printf("  led.test <color>         - Test named LED color\n");
-    printf("  led.rgb <r> <g> <b>      - Test raw RGB LED value\n");
-    printf("  ota <https-url>          - Download and apply OTA image\n");
-    printf("  save                     - Save config to NVS\n");
-    printf("  reboot                   - Reboot device\n");
-    printf("  factory_reset            - Erase all config and reboot\n");
     printf("  ip                       - Show current IP address\n");
+
+    if (mode == APP_MODE_CONFIG || mode == APP_MODE_SAFE) {
+        printf("  wifi.ssid <val>          - Set Wi-Fi SSID\n");
+        printf("  wifi.pass <val>          - Set Wi-Fi password\n");
+        printf("  wifi.mode dhcp|static    - Set IP mode\n");
+        printf("  wifi.ip <val>            - Set static IP\n");
+        printf("  wifi.mask <val>          - Set netmask\n");
+        printf("  wifi.gw <val>            - Set gateway\n");
+        printf("  uart1.baud <val>         - Set UART1 baud rate\n");
+        printf("  uart2.baud <val>         - Set UART2 baud rate\n");
+        printf("  token <val>              - Set admin token\n");
+        printf("  device.name <val>        - Set device name\n");
+        printf("  led.enable on|off        - Enable or disable status LED\n");
+        printf("  led.gpio <gpio>          - Set status LED GPIO\n");
+        printf("  led.brightness <0-255>   - Set status LED brightness\n");
+        printf("  led.order <order>        - Set LED color order\n");
+        printf("  led.test <color>         - Test named LED color\n");
+        printf("  led.rgb <r> <g> <b>      - Test raw RGB LED value\n");
+        printf("  ota <https-url>          - Download and apply OTA image\n");
+        printf("  save                     - Save config to NVS\n");
+        printf("  reboot                   - Reboot device\n");
+        printf("  factory_reset            - Erase all config and reboot\n");
+    } else {
+        printf("\n  (Modify commands available in config mode only)\n");
+    }
+
     return 0;
 }
 
