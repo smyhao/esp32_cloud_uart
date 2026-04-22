@@ -1,0 +1,44 @@
+:root {
+  --bg: #171d23;
+  --bg-muted: #1f2730;
+  --panel: #212c36;
+  --panel-2: #1b252d;
+  --line-soft: #324150;
+  --line-strong: #4c6276;
+  --text-main: #e6ebef;
+  --text-muted: #9fb0bf;
+  --accent: #e4a847;
+  --ok: #67c989;
+  --warn: #edbe67;
+  --danger: #f27772;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(1200px 460px at 85% -20%, rgba(255, 184, 79, 0.12), transparent 60%),
+    radial-gradient(900px 420px at -10% 0%, rgba(64, 116, 171, 0.12), transparent 60%),
+    linear-gradient(180deg, #171d23 0%, #151a1f 100%);
+  color: var(--text-main);
+  font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}

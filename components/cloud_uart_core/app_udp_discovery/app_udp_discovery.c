@@ -1,5 +1,6 @@
 #include "app_udp_discovery.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +99,29 @@ static bool copy_param(const char *str, const char *key, char *buf, size_t buf_l
     return true;
 }
 
+static bool str_ieq(const char *a, const char *b)
+{
+    if (!a || !b) {
+        return false;
+    }
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
+            return false;
+        }
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+static bool parse_bool_value(const char *value)
+{
+    return (strcmp(value, "1") == 0) ||
+           str_ieq(value, "true") ||
+           str_ieq(value, "yes") ||
+           str_ieq(value, "on");
+}
+
 /* ── Session helpers ───────────────────────────────────────────────── */
 
 static int64_t uptime_ms(void)
@@ -188,23 +212,39 @@ static void handle_config_get(int sock, const char *buf,
     }
     refresh_session();
 
-    char resp[512];
+    char resp[1536];
     int len = snprintf(resp, sizeof(resp),
-        "%s|device_name=%s|wifi_ssid=%s|dhcp=%s|ip=%s|gw=%s|mask=%s"
-        "|uart1_baud=%d|uart2_baud=%d|tcp1=%d|tcp2=%d|udp=%d"
-        "|led_enable=%s|led_gpio=%d|led_brightness=%d|led_order=%s",
+        "%s"
+        "|wifi_ssid=%s|wifi_password=%s|wifi_dhcp_enable=%s|wifi_static_ip=%s|wifi_gateway=%s|wifi_netmask=%s"
+        "|device_name=%s|admin_token=%s|admin_user=%s|admin_password=%s"
+        "|uart1_baud=%d|uart1_data_bits=%d|uart1_stop_bits=%d|uart1_parity=%d"
+        "|uart2_baud=%d|uart2_data_bits=%d|uart2_stop_bits=%d|uart2_parity=%d"
+        "|tcp_port_uart1=%d|tcp_port_uart2=%d|udp_port=%d|udp_discovery_enable=%s|target_ctrl_enable=%s"
+        "|status_led_enable=%s|status_led_gpio=%d|status_led_brightness=%d|status_led_order=%s",
         UDP_OK_MAGIC,
-        g_config.device_name,
         g_config.wifi_ssid,
+        g_config.wifi_password,
         g_config.wifi_dhcp_enable ? "1" : "0",
         g_config.wifi_static_ip,
         g_config.wifi_gateway,
         g_config.wifi_netmask,
+        g_config.device_name,
+        g_config.admin_token,
+        g_config.admin_user,
+        g_config.admin_password,
         g_config.uart1_baud,
+        g_config.uart1_data_bits,
+        g_config.uart1_stop_bits,
+        g_config.uart1_parity,
         g_config.uart2_baud,
+        g_config.uart2_data_bits,
+        g_config.uart2_stop_bits,
+        g_config.uart2_parity,
         g_config.tcp_port_uart1,
         g_config.tcp_port_uart2,
         g_config.udp_port,
+        g_config.udp_discovery_enable ? "1" : "0",
+        g_config.target_ctrl_enable ? "1" : "0",
         g_config.status_led_enable ? "1" : "0",
         g_config.status_led_gpio,
         g_config.status_led_brightness,
@@ -221,13 +261,13 @@ static esp_err_t apply_config_kv(const char *key, const char *value)
         strlcpy(g_config.wifi_ssid, value, sizeof(g_config.wifi_ssid));
     } else if (strcmp(key, "wifi_password") == 0) {
         strlcpy(g_config.wifi_password, value, sizeof(g_config.wifi_password));
-    } else if (strcmp(key, "wifi_dhcp") == 0) {
-        g_config.wifi_dhcp_enable = (strcmp(value, "1") == 0 || strcmp(value, "true") == 0);
-    } else if (strcmp(key, "wifi_ip") == 0) {
+    } else if (strcmp(key, "wifi_dhcp_enable") == 0 || strcmp(key, "wifi_dhcp") == 0 || strcmp(key, "dhcp") == 0) {
+        g_config.wifi_dhcp_enable = parse_bool_value(value);
+    } else if (strcmp(key, "wifi_static_ip") == 0 || strcmp(key, "wifi_ip") == 0 || strcmp(key, "ip") == 0) {
         strlcpy(g_config.wifi_static_ip, value, sizeof(g_config.wifi_static_ip));
-    } else if (strcmp(key, "wifi_gw") == 0) {
+    } else if (strcmp(key, "wifi_gateway") == 0 || strcmp(key, "wifi_gw") == 0 || strcmp(key, "gw") == 0) {
         strlcpy(g_config.wifi_gateway, value, sizeof(g_config.wifi_gateway));
-    } else if (strcmp(key, "wifi_mask") == 0) {
+    } else if (strcmp(key, "wifi_netmask") == 0 || strcmp(key, "wifi_mask") == 0 || strcmp(key, "mask") == 0) {
         strlcpy(g_config.wifi_netmask, value, sizeof(g_config.wifi_netmask));
     } else if (strcmp(key, "device_name") == 0) {
         strlcpy(g_config.device_name, value, sizeof(g_config.device_name));
@@ -239,19 +279,41 @@ static esp_err_t apply_config_kv(const char *key, const char *value)
         strlcpy(g_config.admin_password, value, sizeof(g_config.admin_password));
     } else if (strcmp(key, "uart1_baud") == 0) {
         g_config.uart1_baud = atoi(value);
+    } else if (strcmp(key, "uart1_data_bits") == 0) {
+        g_config.uart1_data_bits = atoi(value);
+    } else if (strcmp(key, "uart1_stop_bits") == 0) {
+        g_config.uart1_stop_bits = atoi(value);
+    } else if (strcmp(key, "uart1_parity") == 0) {
+        g_config.uart1_parity = atoi(value);
     } else if (strcmp(key, "uart2_baud") == 0) {
         g_config.uart2_baud = atoi(value);
+    } else if (strcmp(key, "uart2_data_bits") == 0) {
+        g_config.uart2_data_bits = atoi(value);
+    } else if (strcmp(key, "uart2_stop_bits") == 0) {
+        g_config.uart2_stop_bits = atoi(value);
+    } else if (strcmp(key, "uart2_parity") == 0) {
+        g_config.uart2_parity = atoi(value);
     } else if (strcmp(key, "tcp_port_uart1") == 0) {
+        g_config.tcp_port_uart1 = atoi(value);
+    } else if (strcmp(key, "tcp1") == 0) {
         g_config.tcp_port_uart1 = atoi(value);
     } else if (strcmp(key, "tcp_port_uart2") == 0) {
         g_config.tcp_port_uart2 = atoi(value);
-    } else if (strcmp(key, "udp_port") == 0) {
+    } else if (strcmp(key, "tcp2") == 0) {
+        g_config.tcp_port_uart2 = atoi(value);
+    } else if (strcmp(key, "udp_port") == 0 || strcmp(key, "udp") == 0) {
         g_config.udp_port = atoi(value);
-    } else if (strcmp(key, "led_enable") == 0) {
-        g_config.status_led_enable = (strcmp(value, "1") == 0 || strcmp(value, "true") == 0);
-    } else if (strcmp(key, "led_brightness") == 0) {
+    } else if (strcmp(key, "udp_discovery_enable") == 0 || strcmp(key, "udp_disc") == 0) {
+        g_config.udp_discovery_enable = parse_bool_value(value);
+    } else if (strcmp(key, "target_ctrl_enable") == 0 || strcmp(key, "target_ctrl") == 0) {
+        g_config.target_ctrl_enable = parse_bool_value(value);
+    } else if (strcmp(key, "status_led_enable") == 0 || strcmp(key, "led_enable") == 0) {
+        g_config.status_led_enable = parse_bool_value(value);
+    } else if (strcmp(key, "status_led_gpio") == 0 || strcmp(key, "led_gpio") == 0) {
+        g_config.status_led_gpio = atoi(value);
+    } else if (strcmp(key, "status_led_brightness") == 0 || strcmp(key, "led_brightness") == 0) {
         g_config.status_led_brightness = atoi(value);
-    } else if (strcmp(key, "led_order") == 0) {
+    } else if (strcmp(key, "status_led_order") == 0 || strcmp(key, "led_order") == 0) {
         strlcpy(g_config.status_led_order, value, sizeof(g_config.status_led_order));
     } else {
         return ESP_ERR_INVALID_ARG;
@@ -270,7 +332,7 @@ static void handle_config_set(int sock, const char *buf,
     }
     refresh_session();
 
-    char key[32];
+    char key[64];
     char value[128];
     if (!copy_param(buf, "key", key, sizeof(key)) ||
         !copy_param(buf, "value", value, sizeof(value))) {

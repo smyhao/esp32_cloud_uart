@@ -1,0 +1,60 @@
+version: "3"
+
+env:
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  GO_LDFLAGS: -H=windowsgui
+
+tasks:
+  bootstrap:
+    desc: Install frontend dependencies and sync Go modules
+    cmds:
+      - task: frontend:install
+      - task: go:deps
+
+  go:deps:
+    desc: Download and tidy Go dependencies
+    cmds:
+      - go mod tidy
+      - go mod download
+
+  frontend:install:
+    desc: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - npm.cmd install
+
+  frontend:build:
+    desc: Build frontend assets for desktop embed
+    dir: frontend
+    cmds:
+      - npm.cmd run build
+
+  windows:syso:
+    desc: Generate Windows resource syso from icon (optional)
+    cmds:
+      - >-
+        powershell -NoProfile -Command
+        "& { if (Test-Path 'build/windows/icon.ico') { wails3 generate syso -icon build/windows/icon.ico -manifest build/windows/app.manifest -arch amd64 -out resource_windows_amd64.syso } else { Write-Host 'Skip syso generation: build/windows/icon.ico not found' } }"
+
+  run:
+    desc: Run desktop app using embedded frontend dist assets
+    deps:
+      - frontend:build
+      - go:deps
+    cmds:
+      - go run .
+
+  dev:
+    desc: Alias for local desktop run (compatible with `wails3 dev`)
+    cmds:
+      - task: run
+
+  build:
+    desc: Build desktop executable in current directory (GUI mode, no CMD window)
+    deps:
+      - frontend:build
+      - go:deps
+      - windows:syso
+    cmds:
+      - go build -ldflags "{{.GO_LDFLAGS}}" -o cloud-uart-manager.exe .
