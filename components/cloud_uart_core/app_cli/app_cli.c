@@ -34,6 +34,7 @@ static int cmd_set_wifi_mask(int argc, char **argv);
 static int cmd_set_wifi_gw(int argc, char **argv);
 static int cmd_set_uart1_baud(int argc, char **argv);
 static int cmd_set_uart2_baud(int argc, char **argv);
+static int cmd_set_udp_port(int argc, char **argv);
 static int cmd_set_token(int argc, char **argv);
 static int cmd_set_device_name(int argc, char **argv);
 static int cmd_set_led_enable(int argc, char **argv);
@@ -69,6 +70,7 @@ static void register_commands(void)
         { .command = "wifi.gw", .help = "Set gateway: wifi.gw <gw>", .func = &cmd_set_wifi_gw },
         { .command = "uart1.baud", .help = "Set UART1 baud rate: uart1.baud <rate>", .func = &cmd_set_uart1_baud },
         { .command = "uart2.baud", .help = "Set UART2 baud rate: uart2.baud <rate>", .func = &cmd_set_uart2_baud },
+        { .command = "udp.port", .help = "Set UDP management port: udp.port <1-65535>", .func = &cmd_set_udp_port },
         { .command = "token", .help = "Set admin token: token <value>", .func = &cmd_set_token },
         { .command = "device.name", .help = "Set device name: device.name <name>", .func = &cmd_set_device_name },
         { .command = "admin.user", .help = "Set admin username: admin.user <name>", .func = &cmd_set_admin_user },
@@ -112,6 +114,7 @@ static int cmd_help(int argc, char **argv)
         printf("  wifi.gw <val>            - Set gateway\n");
         printf("  uart1.baud <val>         - Set UART1 baud rate\n");
         printf("  uart2.baud <val>         - Set UART2 baud rate\n");
+        printf("  udp.port <1-65535>       - Set UDP management port\n");
         printf("  token <val>              - Set admin token\n");
         printf("  device.name <val>        - Set device name\n");
         printf("  admin.user <val>         - Set admin username\n");
@@ -398,6 +401,25 @@ static int cmd_set_uart2_baud(int argc, char **argv)
     }
     g_config.uart2_baud = atoi(argv[1]);
     printf("uart2.baud = %d\n", g_config.uart2_baud);
+    return 0;
+}
+
+static int cmd_set_udp_port(int argc, char **argv)
+{
+    int udp_port = 0;
+
+    if (require_arg(argc, "udp.port") < 0) {
+        return 1;
+    }
+
+    if (parse_int_arg(argv[1], &udp_port) < 0 || udp_port < 1 || udp_port > 65535) {
+        printf("Usage: udp.port <1-65535>\n");
+        return 1;
+    }
+
+    g_config.udp_port = udp_port;
+    printf("udp_port = %d\n", g_config.udp_port);
+    printf("Note: run 'save' to persist. New port applies after reboot or UDP service restart.\n");
     return 0;
 }
 

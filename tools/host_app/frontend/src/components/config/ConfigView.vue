@@ -19,6 +19,7 @@ const saving = ref(false);
 const rebooting = ref(false);
 const configMap = ref<Record<string, string>>({});
 const originalMap = ref<Record<string, string>>({});
+const DEFAULT_UDP_PORT = 9090;
 
 const categoryKeys: Record<string, string[]> = {
   WiFi: ["wifi_ssid", "wifi_password", "wifi_dhcp_enable", "wifi_static_ip", "wifi_gateway", "wifi_netmask"],
@@ -27,6 +28,45 @@ const categoryKeys: Record<string, string[]> = {
   UART2: ["uart2_baud", "uart2_data_bits", "uart2_stop_bits", "uart2_parity"],
   Network: ["tcp_port_uart1", "tcp_port_uart2", "udp_port", "udp_discovery_enable", "target_ctrl_enable"],
   LED: ["status_led_enable", "status_led_gpio", "status_led_brightness", "status_led_order"]
+};
+
+const categoryDescriptions: Record<string, string> = {
+  WiFi: "无线连接与静态地址设置",
+  Device: "设备身份与管理员认证参数",
+  UART1: "串口 1 数据帧参数",
+  UART2: "串口 2 数据帧参数",
+  Network: "TCP/UDP 通信端口与远控开关",
+  LED: "状态灯开关、引脚与亮度配置"
+};
+
+const fieldLabels: Record<string, string> = {
+  wifi_ssid: "WiFi SSID",
+  wifi_password: "WiFi 密码",
+  wifi_dhcp_enable: "DHCP 模式",
+  wifi_static_ip: "静态 IP",
+  wifi_gateway: "网关",
+  wifi_netmask: "子网掩码",
+  device_name: "设备名称",
+  admin_token: "管理 Token",
+  admin_user: "管理员账户",
+  admin_password: "管理员密码",
+  uart1_baud: "UART1 波特率",
+  uart1_data_bits: "UART1 数据位",
+  uart1_stop_bits: "UART1 停止位",
+  uart1_parity: "UART1 校验",
+  uart2_baud: "UART2 波特率",
+  uart2_data_bits: "UART2 数据位",
+  uart2_stop_bits: "UART2 停止位",
+  uart2_parity: "UART2 校验",
+  tcp_port_uart1: "TCP 端口 UART1",
+  tcp_port_uart2: "TCP 端口 UART2",
+  udp_port: "UDP 管理端口",
+  udp_discovery_enable: "UDP 发现开关",
+  target_ctrl_enable: "远程控制开关",
+  status_led_enable: "状态灯开关",
+  status_led_gpio: "状态灯 GPIO",
+  status_led_brightness: "状态灯亮度",
+  status_led_order: "灯珠颜色顺序"
 };
 
 const boolKeys = new Set(["wifi_dhcp_enable", "udp_discovery_enable", "target_ctrl_enable", "status_led_enable"]);
@@ -176,6 +216,10 @@ const setField = (key: string, value: string) => {
   configMap.value[key] = value;
 };
 
+const fieldDisplayName = (key: string): string => fieldLabels[key] ?? key;
+
+const isFieldChanged = (key: string): boolean => (configMap.value[key] ?? "") !== (originalMap.value[key] ?? "");
+
 const log = (action: string, status: "success" | "fail" | "info", message: string) => {
   settingsStore.appendOperationLog({
     deviceIP: props.device?.ip ?? "",
@@ -185,6 +229,21 @@ const log = (action: string, status: "success" | "fail" | "info", message: strin
     message
   });
   void settingsStore.save();
+};
+
+const normalizeUDPPort = (input: unknown): number => {
+  const numeric = Number(input);
+  if (!Number.isInteger(numeric) || numeric < 1 || numeric > 65535) {
+    return DEFAULT_UDP_PORT;
+  }
+  return numeric;
+};
+
+const resolveDeviceUDPPort = (device: DeviceInfo | null): number => {
+  if (!device) {
+    return DEFAULT_UDP_PORT;
+  }
+  return normalizeUDPPort(device.udpPort);
 };
 
 const ensureAuthContext = async () => {
@@ -204,20 +263,23 @@ const loadConfig = async () => {
   if (!device) {
     return;
   }
+  const currentUdpPort = resolveDeviceUDPPort(device);
   loading.value = true;
   try {
     await ensureAuthContext();
     const data = await deviceStore.withDeviceToken({
       deviceIP: device.ip,
-      udpPort: 9090,
+      udpPort: currentUdpPort,
       user: authUser.value.trim(),
       password: authPassword.value.trim(),
-      action: (token) => backend.getConfig(device.ip, 9090, token)
+      action: (token) => backend.getConfig(device.ip, currentUdpPort, token)
     });
 
     const normalized = normalizeConfigFromDevice(data);
     configMap.value = { ...normalized };
     originalMap.value = { ...normalized };
+    const loadedUdpPort = normalizeUDPPort(normalized.udp_port);
+    deviceStore.updateDeviceUdpPort(device.ip, loadedUdpPort);
     log("load", "success", "Remote config loaded.");
   } catch (error) {
     log("load", "fail", `Load config failed: ${String(error)}`);
@@ -251,20 +313,36 @@ const saveChanges = async () => {
   saving.value = true;
   try {
     await ensureAuthContext();
+    const baseUdpPort = resolveDeviceUDPPort(device);
+    const udpPortChange = writableChanges.value.find((item) => item.key === "udp_port");
     await deviceStore.withDeviceToken({
       deviceIP: device.ip,
-      udpPort: 9090,
+      udpPort: baseUdpPort,
       user: authUser.value.trim(),
       password: authPassword.value.trim(),
       action: async (token) => {
-        for (const item of writableChanges.value) {
-          await backend.setConfig(device.ip, 9090, token, item.key, outboundValue(item.key, item.newValue));
+        let activeUdpPort = baseUdpPort;
+        for (const item of writableChanges.value.filter((entry) => entry.key !== "udp_port")) {
+          await backend.setConfig(device.ip, activeUdpPort, token, item.key, outboundValue(item.key, item.newValue));
         }
-        await backend.saveConfig(device.ip, 9090, token);
+        if (udpPortChange) {
+          await backend.setConfig(
+            device.ip,
+            activeUdpPort,
+            token,
+            udpPortChange.key,
+            outboundValue(udpPortChange.key, udpPortChange.newValue)
+          );
+          activeUdpPort = normalizeUDPPort(udpPortChange.newValue);
+        }
+        await backend.saveConfig(device.ip, activeUdpPort, token);
       }
     });
 
     originalMap.value = { ...configMap.value };
+    if (udpPortChange) {
+      deviceStore.updateDeviceUdpPort(device.ip, normalizeUDPPort(udpPortChange.newValue));
+    }
     log("save", "success", `Saved ${writableChanges.value.length} items.`);
   } catch (error) {
     log("save", "fail", `Save config failed: ${String(error)}`);
@@ -279,6 +357,7 @@ const rebootDevice = async () => {
   if (!device) {
     return;
   }
+  const currentUdpPort = resolveDeviceUDPPort(device);
   const ok = window.confirm("Reboot device now?");
   if (!ok) {
     return;
@@ -288,10 +367,10 @@ const rebootDevice = async () => {
     await ensureAuthContext();
     await deviceStore.withDeviceToken({
       deviceIP: device.ip,
-      udpPort: 9090,
+      udpPort: currentUdpPort,
       user: authUser.value.trim(),
       password: authPassword.value.trim(),
-      action: (token) => backend.rebootDevice(device.ip, 9090, token)
+      action: (token) => backend.rebootDevice(device.ip, currentUdpPort, token)
     });
     log("reboot", "success", "Reboot command sent.");
   } catch (error) {
@@ -306,6 +385,11 @@ const rebootDevice = async () => {
 <template>
   <section class="config-view">
     <header class="top-row">
+      <div class="device-meta">
+        <strong>{{ device?.name || "未选择设备" }}</strong>
+        <span>{{ device?.ip || "N/A" }}</span>
+        <em>UDP {{ resolveDeviceUDPPort(device) }}</em>
+      </div>
       <div class="auth">
         <input v-model="authUser" type="text" placeholder="admin user" />
         <input v-model="authPassword" type="password" placeholder="admin password" />
@@ -319,10 +403,14 @@ const rebootDevice = async () => {
 
     <main class="form-content">
       <article v-for="section in sections" :key="section.name" class="section">
-        <h3>{{ section.name }}</h3>
+        <header class="section-head">
+          <h3>{{ section.name }}</h3>
+          <p>{{ categoryDescriptions[section.name] }}</p>
+        </header>
         <div class="field-grid">
-          <label v-for="item in section.entries" :key="item.key" class="field">
-            <span>{{ item.key }}</span>
+          <label v-for="item in section.entries" :key="item.key" class="field" :class="{ changed: isFieldChanged(item.key) }">
+            <span class="field-label">{{ fieldDisplayName(item.key) }}</span>
+            <span class="field-key">{{ item.key }}</span>
             <select
               v-if="boolKeys.has(item.key)"
               :value="item.value || 'false'"
@@ -345,6 +433,7 @@ const rebootDevice = async () => {
     <footer class="diff-bar">
       <strong>Changes: {{ changedEntries.length }}</strong>
       <span>Writable: {{ writableChanges.length }}</span>
+      <span>修改 UDP 端口后会自动切换后续请求端口</span>
     </footer>
   </section>
 </template>
@@ -354,22 +443,49 @@ const rebootDevice = async () => {
   display: grid;
   gap: 12px;
   min-height: 0;
+  animation: tab-fade 220ms ease;
 }
 
 .top-row {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) minmax(220px, 1fr) auto;
+  gap: 10px;
   align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  background: var(--panel);
-  padding: 10px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: var(--radius-md);
+  background: linear-gradient(170deg, color-mix(in oklab, var(--panel-raised) 85%, transparent), var(--panel));
+  padding: 10px 12px;
+  box-shadow: var(--shadow-soft);
+}
+
+.device-meta {
+  display: grid;
+  gap: 3px;
+  align-content: center;
+}
+
+.device-meta strong {
+  font-size: 13px;
+}
+
+.device-meta span {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.device-meta em {
+  width: fit-content;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--accent);
+  border: 1px solid color-mix(in oklab, var(--accent) 52%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
 }
 
 .auth {
   display: grid;
-  grid-template-columns: 140px 180px;
+  grid-template-columns: repeat(2, minmax(130px, 1fr));
   gap: 8px;
 }
 
@@ -381,82 +497,128 @@ const rebootDevice = async () => {
 button,
 input,
 select {
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  background: var(--bg-muted);
+  border: 1px solid color-mix(in oklab, var(--line-soft) 80%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--bg-muted) 88%, transparent);
   color: var(--text-main);
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-size: 12px;
 }
 
 button {
   cursor: pointer;
+  font-weight: 600;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--panel-raised) 78%, transparent), transparent);
 }
 
 button.warn {
-  border-color: color-mix(in oklab, var(--warn) 60%, var(--line-soft));
+  border-color: color-mix(in oklab, var(--warn) 58%, var(--line-soft));
   color: var(--warn);
 }
 
 button.danger {
-  border-color: color-mix(in oklab, var(--danger) 60%, var(--line-soft));
+  border-color: color-mix(in oklab, var(--danger) 58%, var(--line-soft));
   color: var(--danger);
 }
 
 .form-content {
   overflow: auto;
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  padding-right: 2px;
 }
 
 .section {
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  background: var(--panel);
-  padding: 10px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(165deg, color-mix(in oklab, var(--panel-raised) 84%, transparent), var(--panel));
+  padding: 12px;
+  box-shadow: var(--shadow-soft);
+}
+
+.section-head {
+  margin-bottom: 10px;
 }
 
 .section h3 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 13px;
-  color: var(--accent);
+  color: color-mix(in oklab, var(--accent) 90%, #ffffff 3%);
+}
+
+.section p {
+  margin: 3px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
 }
 
 .field-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 8px;
+  gap: 9px;
 }
 
 .field {
   display: grid;
   gap: 4px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 68%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--bg-muted) 60%, transparent);
+  padding: 8px;
 }
 
-.field span {
-  color: var(--text-muted);
+.field.changed {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--line-soft));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+.field-label {
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.field-key {
+  color: var(--text-dim);
   font-size: 11px;
 }
 
 .diff-bar {
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  background: var(--panel);
-  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--panel) 92%, #ffffff 3%), var(--panel-2));
+  padding: 8px 12px;
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   align-items: center;
   font-size: 12px;
+  color: var(--text-muted);
+}
+
+.diff-bar strong {
+  color: var(--accent);
 }
 
 @media (max-width: 1100px) {
   .top-row {
-    flex-direction: column;
-    align-items: stretch;
+    grid-template-columns: 1fr;
   }
 
   .auth {
     grid-template-columns: 1fr;
+  }
+}
+
+@keyframes tab-fade {
+  from {
+    opacity: 0.3;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 </style>

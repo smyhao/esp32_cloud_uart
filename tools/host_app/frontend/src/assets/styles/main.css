@@ -1,16 +1,27 @@
 :root {
-  --bg: #171d23;
-  --bg-muted: #1f2730;
-  --panel: #212c36;
-  --panel-2: #1b252d;
-  --line-soft: #324150;
-  --line-strong: #4c6276;
-  --text-main: #e6ebef;
-  --text-muted: #9fb0bf;
-  --accent: #e4a847;
-  --ok: #67c989;
-  --warn: #edbe67;
-  --danger: #f27772;
+  --bg: #0d1218;
+  --bg-deep: #090d12;
+  --bg-muted: #1a222d;
+  --panel: #1a2531;
+  --panel-2: #151d27;
+  --panel-raised: #1f2d3b;
+  --line-soft: #2f4254;
+  --line-strong: #46647f;
+  --text-main: #e7edf4;
+  --text-muted: #99adbf;
+  --text-dim: #7d91a4;
+  --accent: #4cc0ff;
+  --accent-2: #ffc35a;
+  --ok: #61c892;
+  --warn: #ffbf5d;
+  --danger: #ff7d62;
+  --shadow-soft: 0 8px 30px rgba(5, 12, 20, 0.28);
+  --shadow-strong: 0 14px 36px rgba(4, 10, 17, 0.42);
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 8px;
+  --motion-fast: 140ms ease;
+  --motion-base: 220ms ease;
 }
 
 *,
@@ -29,11 +40,12 @@ body,
 
 body {
   background:
-    radial-gradient(1200px 460px at 85% -20%, rgba(255, 184, 79, 0.12), transparent 60%),
-    radial-gradient(900px 420px at -10% 0%, rgba(64, 116, 171, 0.12), transparent 60%),
-    linear-gradient(180deg, #171d23 0%, #151a1f 100%);
+    radial-gradient(1300px 520px at 94% -12%, rgba(76, 192, 255, 0.18), transparent 62%),
+    radial-gradient(860px 420px at -12% -6%, rgba(255, 195, 90, 0.1), transparent 66%),
+    linear-gradient(180deg, #0f161e 0%, #0b1117 100%);
   color: var(--text-main);
-  font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif;
+  font-family: "Space Grotesk", "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif;
+  letter-spacing: 0.15px;
 }
 
 button,
@@ -41,4 +53,47 @@ input,
 select,
 textarea {
   font-family: inherit;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--line-strong) 60%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in oklab, var(--line-strong) 58%, transparent);
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+button,
+input,
+select,
+textarea {
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    background-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: none;
+  border-color: color-mix(in oklab, var(--accent) 72%, var(--line-soft));
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--accent) 28%, transparent),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 34%, transparent);
 }

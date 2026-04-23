@@ -1,6 +1,7 @@
 export interface SavedDevice {
   name: string;
   ip: string;
+  udpPort?: number;
 }
 
 export interface AuthInfo {

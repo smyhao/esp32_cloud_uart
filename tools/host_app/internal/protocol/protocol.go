@@ -11,6 +11,8 @@ import (
 )
 
 const (
+	defaultUDPPort = 9090
+
 	DiscoveryRequest = "CLOUD_UART_DISCOVER"
 	DiscoveryReply   = "CLOUD_UART_RESPONSE"
 
@@ -99,6 +101,13 @@ func ParseDiscoveryResponse(message string) (model.DeviceInfo, error) {
 	if err != nil {
 		return model.DeviceInfo{}, err
 	}
+	udpPort, err := parseOptionalIntField(fields, "udp", defaultUDPPort)
+	if err != nil {
+		udpPort, err = parseOptionalIntField(fields, "udp_port", defaultUDPPort)
+		if err != nil {
+			return model.DeviceInfo{}, err
+		}
+	}
 
 	onlineValue := strings.TrimSpace(fields["online"])
 	online := onlineValue == "1" || strings.EqualFold(onlineValue, "true")
@@ -109,6 +118,7 @@ func ParseDiscoveryResponse(message string) (model.DeviceInfo, error) {
 		Version:  fields["ver"],
 		TCP1Port: tcp1,
 		TCP2Port: tcp2,
+		UDPPort:  udpPort,
 		Online:   online,
 	}, nil
 }
@@ -117,6 +127,18 @@ func parseIntField(fields map[string]string, key string) (int, error) {
 	value := strings.TrimSpace(fields[key])
 	if value == "" {
 		return 0, fmt.Errorf("%w: missing field %q", ErrInvalidMessage, key)
+	}
+	num, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("%w: invalid int field %q", ErrInvalidMessage, key)
+	}
+	return num, nil
+}
+
+func parseOptionalIntField(fields map[string]string, key string, fallback int) (int, error) {
+	value := strings.TrimSpace(fields[key])
+	if value == "" {
+		return fallback, nil
 	}
 	num, err := strconv.Atoi(value)
 	if err != nil {

@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "app_ota.h"
 #include "app_status_led.h"
 #include "app_wifi.h"
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
@@ -22,6 +24,9 @@ static const char *TAG = "app_udp";
 static volatile bool s_running = false;
 static TaskHandle_t s_task_handle = NULL;
 static int s_sock = -1;
+
+#define UDP_PORT_MIN 1
+#define UDP_PORT_MAX 65535
 
 /* ── Discovery protocol (existing) ─────────────────────────────────── */
 
@@ -49,6 +54,11 @@ static int s_sock = -1;
 
 static char s_session_token[SESSION_TOKEN_LEN * 2 + 1];
 static int64_t s_session_timestamp = 0;
+
+typedef struct {
+    bool led_changed;
+    bool udp_port_changed;
+} config_apply_effects_t;
 
 /* ── Parameter parsing helpers ─────────────────────────────────────── */
 
@@ -122,6 +132,71 @@ static bool parse_bool_value(const char *value)
            str_ieq(value, "on");
 }
 
+static bool parse_bool_arg(const char *value, bool *out)
+{
+    if (!value || !out) {
+        return false;
+    }
+    if (parse_bool_value(value)) {
+        *out = true;
+        return true;
+    }
+    if (strcmp(value, "0") == 0 || str_ieq(value, "false") ||
+        str_ieq(value, "no") || str_ieq(value, "off")) {
+        *out = false;
+        return true;
+    }
+    return false;
+}
+
+static bool parse_int_value(const char *value, int *out)
+{
+    char *end = NULL;
+    long parsed = 0;
+
+    if (!value || !out || value[0] == '\0') {
+        return false;
+    }
+
+    errno = 0;
+    parsed = strtol(value, &end, 10);
+    if (errno != 0 || end == value || (end && *end != '\0') ||
+        parsed < INT_MIN || parsed > INT_MAX) {
+        return false;
+    }
+
+    *out = (int)parsed;
+    return true;
+}
+
+static bool normalize_led_order_value(const char *src, char *dst, size_t len)
+{
+    char a;
+    char b;
+    char c;
+
+    if (!src || !dst || len < 4 || strlen(src) != 3) {
+        return false;
+    }
+
+    a = (char)toupper((unsigned char)src[0]);
+    b = (char)toupper((unsigned char)src[1]);
+    c = (char)toupper((unsigned char)src[2]);
+
+    if ((a != 'R' && a != 'G' && a != 'B') ||
+        (b != 'R' && b != 'G' && b != 'B') ||
+        (c != 'R' && c != 'G' && c != 'B') ||
+        a == b || a == c || b == c) {
+        return false;
+    }
+
+    dst[0] = a;
+    dst[1] = b;
+    dst[2] = c;
+    dst[3] = '\0';
+    return true;
+}
+
 /* ── Session helpers ───────────────────────────────────────────────── */
 
 static int64_t uptime_ms(void)
@@ -170,6 +245,46 @@ static void send_simple(int sock, const char *magic,
                         struct sockaddr_in *dst, socklen_t dst_len)
 {
     send_resp(sock, magic, strlen(magic), dst, dst_len);
+}
+
+static int create_bound_socket(int udp_port)
+{
+    int sock;
+    int broadcast = 1;
+    struct timeval recv_timeout = { .tv_sec = 0, .tv_usec = 500000 };
+    struct sockaddr_in bind_addr;
+
+    if (udp_port < UDP_PORT_MIN || udp_port > UDP_PORT_MAX) {
+        ESP_LOGE(TAG, "Invalid UDP port: %d", udp_port);
+        return -1;
+    }
+
+    sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGE(TAG, "socket() failed: errno %d", errno);
+        return -1;
+    }
+
+    if (setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast)) != 0) {
+        ESP_LOGW(TAG, "setsockopt(SO_BROADCAST) failed: errno %d", errno);
+    }
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) != 0) {
+        ESP_LOGW(TAG, "setsockopt(SO_RCVTIMEO) failed: errno %d", errno);
+    }
+
+    memset(&bind_addr, 0, sizeof(bind_addr));
+    bind_addr.sin_family = AF_INET;
+    bind_addr.sin_port = htons(udp_port);
+    bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+
+    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) != 0) {
+        ESP_LOGE(TAG, "bind() failed on port %d: errno %d", udp_port, errno);
+        close(sock);
+        return -1;
+    }
+
+    ESP_LOGI(TAG, "UDP listening on port %d (discovery + management)", udp_port);
+    return sock;
 }
 
 /* ── Handler: AUTH ──────────────────────────────────────────────────── */
@@ -255,14 +370,34 @@ static void handle_config_get(int sock, const char *buf,
 
 /* ── Config key-value apply ────────────────────────────────────────── */
 
-static esp_err_t apply_config_kv(const char *key, const char *value)
+static esp_err_t apply_config_kv(const char *key, const char *value,
+                                 config_apply_effects_t *effects,
+                                 char *error_text, size_t error_text_len)
 {
+    int parsed = 0;
+    bool bool_value = false;
+    char normalized_order[4];
+
+    if (!key || !value || !effects) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (error_text && error_text_len > 0) {
+        error_text[0] = '\0';
+    }
+
     if (strcmp(key, "wifi_ssid") == 0) {
         strlcpy(g_config.wifi_ssid, value, sizeof(g_config.wifi_ssid));
     } else if (strcmp(key, "wifi_password") == 0) {
         strlcpy(g_config.wifi_password, value, sizeof(g_config.wifi_password));
     } else if (strcmp(key, "wifi_dhcp_enable") == 0 || strcmp(key, "wifi_dhcp") == 0 || strcmp(key, "dhcp") == 0) {
-        g_config.wifi_dhcp_enable = parse_bool_value(value);
+        if (!parse_bool_arg(value, &bool_value)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_bool:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.wifi_dhcp_enable = bool_value;
     } else if (strcmp(key, "wifi_static_ip") == 0 || strcmp(key, "wifi_ip") == 0 || strcmp(key, "ip") == 0) {
         strlcpy(g_config.wifi_static_ip, value, sizeof(g_config.wifi_static_ip));
     } else if (strcmp(key, "wifi_gateway") == 0 || strcmp(key, "wifi_gw") == 0 || strcmp(key, "gw") == 0) {
@@ -278,44 +413,176 @@ static esp_err_t apply_config_kv(const char *key, const char *value)
     } else if (strcmp(key, "admin_password") == 0) {
         strlcpy(g_config.admin_password, value, sizeof(g_config.admin_password));
     } else if (strcmp(key, "uart1_baud") == 0) {
-        g_config.uart1_baud = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart1_baud = parsed;
     } else if (strcmp(key, "uart1_data_bits") == 0) {
-        g_config.uart1_data_bits = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart1_data_bits = parsed;
     } else if (strcmp(key, "uart1_stop_bits") == 0) {
-        g_config.uart1_stop_bits = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart1_stop_bits = parsed;
     } else if (strcmp(key, "uart1_parity") == 0) {
-        g_config.uart1_parity = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart1_parity = parsed;
     } else if (strcmp(key, "uart2_baud") == 0) {
-        g_config.uart2_baud = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart2_baud = parsed;
     } else if (strcmp(key, "uart2_data_bits") == 0) {
-        g_config.uart2_data_bits = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart2_data_bits = parsed;
     } else if (strcmp(key, "uart2_stop_bits") == 0) {
-        g_config.uart2_stop_bits = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart2_stop_bits = parsed;
     } else if (strcmp(key, "uart2_parity") == 0) {
-        g_config.uart2_parity = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.uart2_parity = parsed;
     } else if (strcmp(key, "tcp_port_uart1") == 0) {
-        g_config.tcp_port_uart1 = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.tcp_port_uart1 = parsed;
     } else if (strcmp(key, "tcp1") == 0) {
-        g_config.tcp_port_uart1 = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.tcp_port_uart1 = parsed;
     } else if (strcmp(key, "tcp_port_uart2") == 0) {
-        g_config.tcp_port_uart2 = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.tcp_port_uart2 = parsed;
     } else if (strcmp(key, "tcp2") == 0) {
-        g_config.tcp_port_uart2 = atoi(value);
+        if (!parse_int_value(value, &parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_int:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.tcp_port_uart2 = parsed;
     } else if (strcmp(key, "udp_port") == 0 || strcmp(key, "udp") == 0) {
-        g_config.udp_port = atoi(value);
+        if (!parse_int_value(value, &parsed) || parsed < UDP_PORT_MIN || parsed > UDP_PORT_MAX) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_udp_port:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (g_config.udp_port != parsed) {
+            g_config.udp_port = parsed;
+            effects->udp_port_changed = true;
+        }
     } else if (strcmp(key, "udp_discovery_enable") == 0 || strcmp(key, "udp_disc") == 0) {
-        g_config.udp_discovery_enable = parse_bool_value(value);
+        if (!parse_bool_arg(value, &bool_value)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_bool:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.udp_discovery_enable = bool_value;
     } else if (strcmp(key, "target_ctrl_enable") == 0 || strcmp(key, "target_ctrl") == 0) {
-        g_config.target_ctrl_enable = parse_bool_value(value);
+        if (!parse_bool_arg(value, &bool_value)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_bool:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        g_config.target_ctrl_enable = bool_value;
     } else if (strcmp(key, "status_led_enable") == 0 || strcmp(key, "led_enable") == 0) {
-        g_config.status_led_enable = parse_bool_value(value);
+        if (!parse_bool_arg(value, &bool_value)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_bool:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (g_config.status_led_enable != bool_value) {
+            g_config.status_led_enable = bool_value;
+            effects->led_changed = true;
+        }
     } else if (strcmp(key, "status_led_gpio") == 0 || strcmp(key, "led_gpio") == 0) {
-        g_config.status_led_gpio = atoi(value);
+        if (!parse_int_value(value, &parsed) || !GPIO_IS_VALID_OUTPUT_GPIO(parsed)) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_led_gpio:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (g_config.status_led_gpio != parsed) {
+            g_config.status_led_gpio = parsed;
+            effects->led_changed = true;
+        }
     } else if (strcmp(key, "status_led_brightness") == 0 || strcmp(key, "led_brightness") == 0) {
-        g_config.status_led_brightness = atoi(value);
+        if (!parse_int_value(value, &parsed) || parsed < 0 || parsed > 255) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_led_brightness:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (g_config.status_led_brightness != parsed) {
+            g_config.status_led_brightness = parsed;
+            effects->led_changed = true;
+        }
     } else if (strcmp(key, "status_led_order") == 0 || strcmp(key, "led_order") == 0) {
-        strlcpy(g_config.status_led_order, value, sizeof(g_config.status_led_order));
+        if (!normalize_led_order_value(value, normalized_order, sizeof(normalized_order))) {
+            if (error_text && error_text_len > 0) {
+                snprintf(error_text, error_text_len, "invalid_led_order:%s", value);
+            }
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (strcmp(g_config.status_led_order, normalized_order) != 0) {
+            strlcpy(g_config.status_led_order, normalized_order, sizeof(g_config.status_led_order));
+            effects->led_changed = true;
+        }
     } else {
+        if (error_text && error_text_len > 0) {
+            snprintf(error_text, error_text_len, "unknown_key:%s", key);
+        }
         return ESP_ERR_INVALID_ARG;
     }
     return ESP_OK;
@@ -323,11 +590,20 @@ static esp_err_t apply_config_kv(const char *key, const char *value)
 
 /* ── Handler: CONFIG_SET ────────────────────────────────────────────── */
 
-static void handle_config_set(int sock, const char *buf,
+static void handle_config_set(int *sock, const char *buf,
                               struct sockaddr_in *src, socklen_t addr_len)
 {
+    int new_sock = -1;
+    app_config_t previous;
+    config_apply_effects_t effects = { 0 };
+    char error_text[96];
+
+    if (!sock || *sock < 0) {
+        return;
+    }
+
     if (!is_session_valid(buf)) {
-        send_simple(sock, UDP_FAIL_MAGIC, src, addr_len);
+        send_simple(*sock, UDP_FAIL_MAGIC, src, addr_len);
         return;
     }
     refresh_session();
@@ -336,20 +612,59 @@ static void handle_config_set(int sock, const char *buf,
     char value[128];
     if (!copy_param(buf, "key", key, sizeof(key)) ||
         !copy_param(buf, "value", value, sizeof(value))) {
-        send_simple(sock, UDP_FAIL_MAGIC, src, addr_len);
+        send_simple(*sock, UDP_FAIL_MAGIC, src, addr_len);
         return;
     }
 
-    esp_err_t err = apply_config_kv(key, value);
-    if (err == ESP_OK) {
-        send_simple(sock, UDP_OK_MAGIC, src, addr_len);
-        ESP_LOGI(TAG, "Config set: %s", key);
-    } else {
-        char resp[80];
-        int len = snprintf(resp, sizeof(resp), "%s|error=unknown_key:%s",
-                           UDP_FAIL_MAGIC, key);
-        send_resp(sock, resp, len, src, addr_len);
+    previous = g_config;
+    esp_err_t err = apply_config_kv(key, value, &effects, error_text, sizeof(error_text));
+    if (err != ESP_OK) {
+        char resp[128];
+        const char *reason = (error_text[0] != '\0') ? error_text : esp_err_to_name(err);
+        int len = snprintf(resp, sizeof(resp), "%s|error=%s",
+                           UDP_FAIL_MAGIC, reason);
+        send_resp(*sock, resp, len, src, addr_len);
+        return;
     }
+
+    if (effects.led_changed) {
+        err = app_status_led_reconfigure();
+        if (err != ESP_OK) {
+            g_config = previous;
+            (void)app_status_led_reconfigure();
+
+            char resp[128];
+            int len = snprintf(resp, sizeof(resp), "%s|error=led_reconfigure_failed:%s",
+                               UDP_FAIL_MAGIC, esp_err_to_name(err));
+            send_resp(*sock, resp, len, src, addr_len);
+            return;
+        }
+    }
+
+    if (effects.udp_port_changed) {
+        new_sock = create_bound_socket(g_config.udp_port);
+        if (new_sock < 0) {
+            g_config = previous;
+            char resp[128];
+            int len = snprintf(resp, sizeof(resp), "%s|error=udp_rebind_failed:%d",
+                               UDP_FAIL_MAGIC, previous.udp_port);
+            send_resp(*sock, resp, len, src, addr_len);
+            return;
+        }
+
+        send_simple(*sock, UDP_OK_MAGIC, src, addr_len);
+        ESP_LOGI(TAG, "Config set: %s", key);
+
+        int old_sock = *sock;
+        *sock = new_sock;
+        s_sock = new_sock;
+        close(old_sock);
+        ESP_LOGI(TAG, "UDP management switched to port %d", g_config.udp_port);
+        return;
+    }
+
+    send_simple(*sock, UDP_OK_MAGIC, src, addr_len);
+    ESP_LOGI(TAG, "Config set: %s", key);
 }
 
 /* ── Handler: OTA (async) ──────────────────────────────────────────── */
@@ -447,37 +762,14 @@ static void handle_reboot(int sock, const char *buf,
 
 static void udp_task(void *arg)
 {
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    int sock = create_bound_socket(g_config.udp_port);
     if (sock < 0) {
-        ESP_LOGE(TAG, "socket() failed: errno %d", errno);
         s_task_handle = NULL;
         vTaskDelete(NULL);
         return;
     }
 
     s_sock = sock;
-
-    int broadcast = 1;
-    struct timeval recv_timeout = { .tv_sec = 0, .tv_usec = 500000 };
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout));
-
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(g_config.udp_port),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) != 0) {
-        ESP_LOGE(TAG, "bind() failed: errno %d", errno);
-        close(sock);
-        s_sock = -1;
-        s_task_handle = NULL;
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "UDP listening on port %d (discovery + management)", g_config.udp_port);
 
     uint8_t buf[512];
     while (s_running) {
@@ -504,10 +796,11 @@ static void udp_task(void *arg)
 
             char resp[256];
             int resp_len = snprintf(resp, sizeof(resp),
-                "%s|name=%s|ip=%s|ver=%s|tcp1=%d|tcp2=%d|online=%s",
+                "%s|name=%s|ip=%s|ver=%s|tcp1=%d|tcp2=%d|udp=%d|online=%s",
                 UDP_RESPONSE_MAGIC,
                 g_config.device_name, ip, APP_FIRMWARE_VERSION,
                 g_config.tcp_port_uart1, g_config.tcp_port_uart2,
+                g_config.udp_port,
                 app_wifi_is_connected() ? "1" : "0");
 
             sendto(sock, resp, resp_len, 0, (struct sockaddr *)&src_addr, addr_len);
@@ -523,7 +816,7 @@ static void udp_task(void *arg)
             handle_config_get(sock, (char *)buf, &src_addr, addr_len);
         } else if (strncmp((char *)buf, UDP_CONFIG_SET_MAGIC "|",
                            strlen(UDP_CONFIG_SET_MAGIC) + 1) == 0) {
-            handle_config_set(sock, (char *)buf, &src_addr, addr_len);
+            handle_config_set(&sock, (char *)buf, &src_addr, addr_len);
         } else if (strncmp((char *)buf, UDP_OTA_MAGIC "|",
                            strlen(UDP_OTA_MAGIC) + 1) == 0) {
             handle_ota(sock, (char *)buf, &src_addr, addr_len);

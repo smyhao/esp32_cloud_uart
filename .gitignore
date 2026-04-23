@@ -27,6 +27,6 @@ Desktop.ini
 *.bak
 *.tmp
 *.log
-
+*.exe
 # Prompt files
 promptA.md

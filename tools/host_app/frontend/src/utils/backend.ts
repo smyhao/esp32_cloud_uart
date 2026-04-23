@@ -1,6 +1,6 @@
 import { Call, Events } from "@wailsio/runtime";
 import type { AppSettings } from "../types/config";
-import type { DeviceInfo } from "../types/device";
+import type { AddDeviceInput, DeviceInfo } from "../types/device";
 import type { TerminalDataEvent } from "../types/terminal";
 
 const unavailableError = () => new Error("Wails 后端未连接，请用 Wails 桌面模式运行");
@@ -53,8 +53,8 @@ export const backend = {
   scanDevices(timeoutMs = 1500) {
     return callAppMethod<DeviceInfo[]>("ScanDevices", timeoutMs);
   },
-  addDevice(ip: string) {
-    return callAppMethod<DeviceInfo | null>("AddDevice", ip);
+  addDevice(input: AddDeviceInput) {
+    return callAppMethod<DeviceInfo | null>("AddDevice", input.ip, input.udpPort ?? 0);
   },
   authDevice(deviceIP: string, udpPort: number, user: string, pass: string) {
     return callAppMethod<string>("AuthDevice", deviceIP, udpPort, user, pass);

@@ -6,6 +6,7 @@ type DeviceInfo struct {
 	Version  string `json:"version"`
 	TCP1Port int    `json:"tcp1Port"`
 	TCP2Port int    `json:"tcp2Port"`
+	UDPPort  int    `json:"udpPort"`
 	Online   bool   `json:"online"`
 }
 
@@ -18,8 +19,9 @@ type AppSettings struct {
 }
 
 type SavedDevice struct {
-	Name string `json:"name"`
-	IP   string `json:"ip"`
+	Name    string `json:"name"`
+	IP      string `json:"ip"`
+	UDPPort int    `json:"udpPort,omitempty"`
 }
 
 type AuthInfo struct {

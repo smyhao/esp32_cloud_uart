@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import AppHeader from "./components/layout/AppHeader.vue";
 import AppSidebar from "./components/layout/AppSidebar.vue";
 import AppMain from "./components/layout/AppMain.vue";
+import type { AddDeviceInput } from "./types/device";
 import { useDeviceStore } from "./stores/device";
 import { useSettingsStore } from "./stores/settings";
 
@@ -35,10 +36,13 @@ const scanDevices = async () => {
   }
 };
 
-const addDevice = async (ip: string) => {
+const addDevice = async (input: AddDeviceInput) => {
   try {
-    await deviceStore.addDevice(ip);
-    lastAction.value = `已添加设备 ${ip}`;
+    await deviceStore.addDevice(input);
+    lastAction.value =
+      input.udpPort && input.udpPort !== 9090
+        ? `已添加设备 ${input.ip}:${input.udpPort}`
+        : `已添加设备 ${input.ip}`;
   } catch (error) {
     lastAction.value = `添加失败: ${String(error)}`;
   }
@@ -66,7 +70,8 @@ watch(
     }
     settingsStore.upsertSavedDevice({
       name: device.name || "Unnamed Device",
-      ip: device.ip
+      ip: device.ip,
+      udpPort: device.udpPort
     });
     void settingsStore.save();
   }
@@ -86,6 +91,7 @@ onMounted(async () => {
       version: "",
       tcp1Port: 8081,
       tcp2Port: 8082,
+      udpPort: item.udpPort ?? 9090,
       online: false
     });
   }
@@ -134,6 +140,7 @@ onMounted(async () => {
     <footer class="status-bar">
       <span>Device: {{ selectedDevice?.name || "-" }}</span>
       <span>IP: {{ selectedDevice?.ip || "-" }}</span>
+      <span>UDP: {{ selectedDevice?.udpPort || 9090 }}</span>
       <span>TCP: {{ tcpConnected ? "Connected" : "Disconnected" }}</span>
       <span>UDP Auth: {{ udpAuthenticated ? "Authenticated" : "Not Authenticated" }}</span>
       <span class="action">{{ lastAction }}</span>
@@ -147,6 +154,8 @@ onMounted(async () => {
   min-height: 100vh;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.01), transparent 30%);
 }
 
 .body {
@@ -162,14 +171,16 @@ onMounted(async () => {
   gap: 10px;
   align-items: center;
   border-top: 1px solid var(--line-soft);
-  background: color-mix(in oklab, var(--panel), #000 4%);
-  padding: 8px 12px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--panel-2) 90%, #000 6%), var(--panel-2));
+  padding: 9px 12px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-dim);
+  letter-spacing: 0.2px;
 }
 
 .status-bar .action {
   color: var(--accent);
+  font-weight: 600;
 }
 
 @media (max-width: 1080px) {

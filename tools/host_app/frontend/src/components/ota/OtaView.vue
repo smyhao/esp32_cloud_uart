@@ -17,6 +17,7 @@ const authPassword = ref("admin");
 const firmwareURL = ref("");
 const submitting = ref(false);
 const lastResult = ref("");
+const DEFAULT_UDP_PORT = 9090;
 
 watch(
   () => props.device?.ip,
@@ -56,12 +57,21 @@ const log = (action: string, status: "success" | "fail" | "info", message: strin
   void settingsStore.save();
 };
 
+const resolveDeviceUDPPort = (device: DeviceInfo | null): number => {
+  const udpPort = Number(device?.udpPort ?? DEFAULT_UDP_PORT);
+  if (!Number.isInteger(udpPort) || udpPort < 1 || udpPort > 65535) {
+    return DEFAULT_UDP_PORT;
+  }
+  return udpPort;
+};
+
 const triggerOTA = async () => {
   try {
     const device = props.device;
     if (!device) {
       throw new Error("请先选择设备");
     }
+    const udpPort = resolveDeviceUDPPort(device);
     if (urlError.value) {
       throw new Error(urlError.value);
     }
@@ -79,10 +89,10 @@ const triggerOTA = async () => {
 
     await deviceStore.withDeviceToken({
       deviceIP: device.ip,
-      udpPort: 9090,
+      udpPort,
       user: authUser.value.trim(),
       password: authPassword.value.trim(),
-      action: (token) => backend.triggerOTA(device.ip, 9090, token, firmwareURL.value.trim())
+      action: (token) => backend.triggerOTA(device.ip, udpPort, token, firmwareURL.value.trim())
     });
     lastResult.value = "OTA 已触发，设备将自行下载并升级。";
     log("trigger", "success", `OTA 已触发: ${firmwareURL.value.trim()}`);

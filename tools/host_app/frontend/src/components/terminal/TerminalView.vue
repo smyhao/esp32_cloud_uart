@@ -43,6 +43,7 @@ const quickMode = ref<"text" | "hex">("text");
 const quickAppendNewline = ref(false);
 const quickConfirm = ref(false);
 const panelHeightVh = ref(42);
+const DEFAULT_UDP_PORT = 9090;
 
 const serializableLines = computed(() =>
   lines.value.map((line) => ({
@@ -68,6 +69,16 @@ const connectPort = computed(() => {
   }
   return uartChannel.value === "uart1" ? props.device.tcp1Port : props.device.tcp2Port;
 });
+
+const resolveDeviceUDPPort = (): number => {
+  const port = Number(props.device?.udpPort ?? DEFAULT_UDP_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return DEFAULT_UDP_PORT;
+  }
+  return port;
+};
+
+const udpPortLabel = computed(() => resolveDeviceUDPPort());
 
 const nowLabel = () => new Date().toLocaleTimeString("zh-CN", { hour12: false });
 const id = () => `line-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
@@ -199,7 +210,9 @@ const disconnect = async () => {
   }
 };
 
-const submitManualSend = async () => {
+const submitSend = async (options?: { clearAfterSend?: boolean; source?: string }) => {
+  const clearAfterSend = options?.clearAfterSend ?? true;
+  const source = options?.source ?? "manual";
   try {
     let bytes: Uint8Array;
     if (sendMode.value === "hex") {
@@ -208,12 +221,18 @@ const submitManualSend = async () => {
       const text = appendNewline.value ? `${sendBuffer.value}\n` : sendBuffer.value;
       bytes = textToBytes(text);
     }
-    await sendBytes(bytes);
-    sendBuffer.value = "";
+    await sendBytes(bytes, source);
+    if (clearAfterSend) {
+      sendBuffer.value = "";
+    }
   } catch (error) {
     pushLine("error", `发送失败: ${String(error)}`, "");
     logOperation("send", "fail", String(error));
   }
+};
+
+const submitManualSend = async () => {
+  await submitSend({ clearAfterSend: true, source: "manual" });
 };
 
 const runQuickCommand = async (command: QuickCommand) => {
@@ -265,7 +284,7 @@ const toggleTimer = async () => {
   if (!timerEnabled.value) {
     timerEnabled.value = true;
     timerHandle = window.setInterval(() => {
-      void submitManualSend().catch((error: unknown) => {
+      void submitSend({ clearAfterSend: false, source: "timer" }).catch((error: unknown) => {
         pushLine("error", `定时发送失败: ${String(error)}`, "");
       });
     }, Math.max(100, timerIntervalMs.value));
@@ -325,10 +344,11 @@ const authenticate = async () => {
     if (!props.device) {
       return;
     }
-    const token = await deviceStore.ensureAuth(props.device.ip, 9090, authUser.value, authPassword.value);
+    const udpPort = resolveDeviceUDPPort();
+    const token = await deviceStore.ensureAuth(props.device.ip, udpPort, authUser.value, authPassword.value);
     settingsStore.setLastAuth(props.device.ip, authUser.value, authPassword.value);
     await settingsStore.save();
-    logOperation("auth", "success", `UDP token 获取成功: ${token.slice(0, 6)}***`);
+    logOperation("auth", "success", `UDP(${udpPort}) token 获取成功: ${token.slice(0, 6)}***`);
   } catch (error) {
     pushLine("error", `认证失败: ${String(error)}`, "");
     logOperation("auth", "fail", String(error));
@@ -345,6 +365,8 @@ const authenticate = async () => {
           <option value="uart1">UART1</option>
           <option value="uart2">UART2</option>
         </select>
+        <span class="status-chip">TCP {{ connectPort }}</span>
+        <span class="status-chip">UDP {{ udpPortLabel }}</span>
 
         <button type="button" :disabled="!canConnect || connected" @click="connect">连接</button>
         <button type="button" :disabled="!connected" @click="disconnect">断开</button>
@@ -372,23 +394,29 @@ const authenticate = async () => {
       </div>
     </header>
 
-    <main ref="terminalPanelRef" class="terminal-panel" :style="terminalPanelStyle">
-      <div
-        v-for="line in serializableLines"
-        :key="line.id"
-        class="line"
-        :class="{
-          rx: line.direction === 'rx',
-          tx: line.direction === 'tx',
-          info: line.direction === 'info',
-          error: line.direction === 'error'
-        }"
-      >
-        <span class="ts">{{ line.timestamp }}</span>
-        <span class="dir">{{ line.direction.toUpperCase() }}</span>
-        <span class="text">{{ line.text }}</span>
-      </div>
-    </main>
+    <section class="terminal-shell" :style="terminalPanelStyle">
+      <header class="terminal-head">
+        <strong>实时控制台</strong>
+        <span>{{ serializableLines.length }} 行</span>
+      </header>
+      <main ref="terminalPanelRef" class="terminal-panel">
+        <div
+          v-for="line in serializableLines"
+          :key="line.id"
+          class="line"
+          :class="{
+            rx: line.direction === 'rx',
+            tx: line.direction === 'tx',
+            info: line.direction === 'info',
+            error: line.direction === 'error'
+          }"
+        >
+          <span class="ts">{{ line.timestamp }}</span>
+          <span class="dir">{{ line.direction.toUpperCase() }}</span>
+          <span class="text">{{ line.text }}</span>
+        </div>
+      </main>
+    </section>
 
     <section class="send-area">
       <div class="send-line">
@@ -448,15 +476,17 @@ const authenticate = async () => {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+  animation: tab-fade 220ms ease;
 }
 
 .toolbar {
   display: grid;
-  gap: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  padding: 10px;
+  gap: 9px;
+  background: linear-gradient(165deg, color-mix(in oklab, var(--panel-raised) 88%, transparent), var(--panel));
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  box-shadow: var(--shadow-soft);
 }
 
 .group {
@@ -471,24 +501,35 @@ const authenticate = async () => {
   font-size: 12px;
 }
 
+.status-chip {
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: color-mix(in oklab, var(--bg-muted) 60%, transparent);
+}
+
 select,
 input,
 button {
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  background: var(--bg-muted);
+  border: 1px solid color-mix(in oklab, var(--line-soft) 78%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--bg-muted) 88%, transparent);
   color: var(--text-main);
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-size: 12px;
 }
 
 button {
   cursor: pointer;
-  background: transparent;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--panel-raised) 74%, transparent), transparent);
+  font-weight: 600;
 }
 
 button:hover {
   border-color: var(--accent);
+  color: var(--accent);
 }
 
 .switch {
@@ -502,9 +543,10 @@ button:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 74%, transparent);
+  border-radius: var(--radius-sm);
   padding: 4px 8px;
+  background: color-mix(in oklab, var(--bg-muted) 44%, transparent);
 }
 
 .slider-wrap span {
@@ -532,13 +574,39 @@ button:hover {
   gap: 8px;
 }
 
-.terminal-panel {
+.terminal-shell {
   min-height: 280px;
   max-height: 72vh;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  background: linear-gradient(180deg, #0f151d 0%, #0b1016 100%);
+  display: grid;
+  grid-template-rows: auto 1fr;
+  box-shadow: var(--shadow-strong);
+}
+
+.terminal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in oklab, var(--line-soft) 70%, transparent);
+  padding: 8px 10px;
+}
+
+.terminal-head strong {
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: color-mix(in oklab, var(--accent) 85%, #ffffff 3%);
+}
+
+.terminal-head span {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.terminal-panel {
+  min-height: 0;
   overflow: auto;
-  border-radius: 10px;
-  border: 1px solid var(--line-soft);
-  background: #0f1419;
   padding: 10px;
   font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 }
@@ -556,11 +624,11 @@ button:hover {
 }
 
 .line .ts {
-  color: #627484;
+  color: #6d8298;
 }
 
 .line .dir {
-  color: #6d8296;
+  color: #7d94ad;
 }
 
 .line .text {
@@ -586,12 +654,13 @@ button:hover {
 
 .send-area,
 .quick-area {
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  background: var(--panel);
+  border: 1px solid color-mix(in oklab, var(--line-soft) 72%, transparent);
+  border-radius: var(--radius-md);
+  background: linear-gradient(165deg, color-mix(in oklab, var(--panel-raised) 84%, transparent), var(--panel));
   padding: 10px;
   display: grid;
   gap: 8px;
+  box-shadow: var(--shadow-soft);
 }
 
 .send-line {
@@ -613,6 +682,7 @@ button:hover {
 .quick-area h3 {
   margin: 0;
   font-size: 13px;
+  color: color-mix(in oklab, var(--accent) 88%, #ffffff 3%);
 }
 
 .quick-editor {
@@ -629,12 +699,13 @@ button:hover {
 }
 
 .quick-pill {
-  border: 1px solid var(--line-soft);
+  border: 1px solid color-mix(in oklab, var(--line-soft) 75%, transparent);
   border-radius: 999px;
   padding: 6px 10px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  background: color-mix(in oklab, var(--bg-muted) 50%, transparent);
 }
 
 .remove {
@@ -654,6 +725,17 @@ button:hover {
   .quick-editor,
   .auth-box {
     grid-template-columns: 1fr;
+  }
+}
+
+@keyframes tab-fade {
+  from {
+    opacity: 0.3;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 </style>

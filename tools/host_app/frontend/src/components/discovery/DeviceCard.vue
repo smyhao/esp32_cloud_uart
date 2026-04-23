@@ -26,6 +26,7 @@ const emit = defineEmits<{
       <div><span>版本</span><strong>{{ device.version || "-" }}</strong></div>
       <div><span>UART1</span><strong>{{ device.tcp1Port }}</strong></div>
       <div><span>UART2</span><strong>{{ device.tcp2Port }}</strong></div>
+      <div><span>UDP</span><strong>{{ device.udpPort || 9090 }}</strong></div>
     </div>
     <footer v-if="!compact" class="actions" @click.stop>
       <button type="button" @click="emit('open-tab', 'terminal')">终端</button>
@@ -37,22 +38,26 @@ const emit = defineEmits<{
 
 <style scoped>
 .device-card {
-  border: 1px solid var(--line-soft);
-  background: linear-gradient(165deg, var(--panel) 0%, var(--panel-2) 100%);
-  border-radius: 10px;
-  padding: 10px;
+  border: 1px solid color-mix(in oklab, var(--line-soft) 74%, transparent);
+  background: linear-gradient(165deg, color-mix(in oklab, var(--panel-raised) 84%, transparent), var(--panel-2) 100%);
+  border-radius: var(--radius-md);
+  padding: 10px 11px;
   cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition: border-color var(--motion-base), transform var(--motion-base), box-shadow var(--motion-base);
+  box-shadow: var(--shadow-soft);
 }
 
 .device-card:hover {
-  border-color: var(--line-strong);
-  transform: translateY(-1px);
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--line-soft));
+  transform: translateY(-2px);
 }
 
 .device-card.selected {
   border-color: var(--accent);
-  box-shadow: inset 3px 0 0 0 var(--accent);
+  box-shadow:
+    inset 3px 0 0 0 var(--accent),
+    0 0 0 1px color-mix(in oklab, var(--accent) 20%, transparent),
+    var(--shadow-soft);
 }
 
 .card-header {
@@ -87,7 +92,7 @@ const emit = defineEmits<{
 
 .meta-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   font-size: 12px;
 }
@@ -99,7 +104,7 @@ const emit = defineEmits<{
 }
 
 .meta-grid span {
-  color: var(--text-muted);
+  color: var(--text-dim);
 }
 
 .actions {

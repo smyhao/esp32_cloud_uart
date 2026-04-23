@@ -75,10 +75,28 @@ func (a *App) ScanDevices(timeoutMs int) ([]model.DeviceInfo, error) {
 	return a.discoveryScanner.Scan(timeout)
 }
 
-func (a *App) AddDevice(ip string) (*model.DeviceInfo, error) {
-	device, err := a.discoveryScanner.Probe(strings.TrimSpace(ip), 2*time.Second)
+func (a *App) AddDevice(ip string, udpPort int) (*model.DeviceInfo, error) {
+	targetIP := strings.TrimSpace(ip)
+	if targetIP == "" {
+		return nil, errors.New("device IP is required")
+	}
+
+	probePort := udpPort
+	if probePort <= 0 || probePort > 65535 {
+		probePort = discovery.DefaultUDPPort
+	}
+
+	scanner := a.discoveryScanner
+	if scanner == nil || scanner.UDPPort != probePort {
+		scanner = discovery.NewScanner(probePort)
+	}
+
+	device, err := scanner.Probe(targetIP, 2*time.Second)
 	if err != nil {
 		return nil, err
+	}
+	if device.UDPPort <= 0 {
+		device.UDPPort = probePort
 	}
 	return device, nil
 }
